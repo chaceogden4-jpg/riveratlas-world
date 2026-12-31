@@ -1,0 +1,2541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <title>RiverAtlas World — Global Topographic River Atlas</title>
+
+  <!-- Inline SVG Favicon -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230b1324'/%3E%3Ccircle cx='32' cy='32' r='22' fill='%230f1d36' stroke='%2338bdf8' stroke-width='2.5'/%3E%3Cpath d='M16 22 C26 18, 28 30, 34 34 C42 38, 38 46, 48 44' fill='none' stroke='%2310b981' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='22' r='4' fill='%2334d399'/%3E%3Ccircle cx='48' cy='44' r='4.5' fill='%23f59e0b'/%3E%3C/svg%3E" />
+
+  <!-- Fonts: Inter (UI) & Playfair Display (Cartographic Terrain Labels) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;1,600&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet 1.9.4 -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #0b1324;
+      color: #f8fafc;
+    }
+
+    #map {
+      width: 100vw;
+      height: 100dvh;
+      z-index: 1;
+      background: #cbd5e1;
+    }
+
+    .safe-top {
+      padding-top: max(0.75rem, env(safe-area-inset-top));
+    }
+    .safe-bottom {
+      padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+    }
+
+    /* Viewport-aware River Label Pills */
+    .river-label-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 9999px;
+      background: rgba(15, 23, 42, 0.86);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      color: #f8fafc;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+      transform: translate(-50%, -50%);
+      pointer-events: auto;
+      cursor: pointer;
+      transition: transform 0.14s ease, background-color 0.14s ease;
+    }
+    .river-label-pill:hover {
+      background: rgba(30, 41, 59, 0.96);
+      transform: translate(-50%, -50%) scale(1.06);
+    }
+    .river-label-pill.tier-1 {
+      font-size: 11.5px;
+      border-color: rgba(52, 211, 153, 0.55);
+    }
+    .river-label-pill.tier-3 {
+      font-size: 10.5px;
+      padding: 1.5px 6.5px;
+      background: rgba(15, 23, 42, 0.8);
+      border-color: rgba(56, 189, 248, 0.35);
+    }
+    .river-label-pill.selected {
+      background: #d97706;
+      border-color: #fde68a;
+      color: #ffffff;
+      z-index: 1000 !important;
+    }
+    .river-label-pill.parent-conn {
+      background: rgba(2, 132, 199, 0.92);
+      border-color: #bae6fd;
+      color: #ffffff;
+    }
+    .river-label-pill.trib-conn {
+      background: rgba(13, 148, 136, 0.9);
+      border-color: #99f6e4;
+      color: #ffffff;
+    }
+
+    /* Classic Cartographic Mountain Range & Divide Labels */
+    .terrain-label {
+      font-family: 'Playfair Display', Georgia, serif;
+      font-style: italic;
+      font-weight: 600;
+      color: rgba(51, 65, 85, 0.82);
+      text-transform: uppercase;
+      letter-spacing: 0.15em;
+      font-size: 10px;
+      white-space: nowrap;
+      text-shadow: 0 0 4px rgba(255, 255, 255, 0.88), 0 0 8px rgba(255, 255, 255, 0.72);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      user-select: none;
+    }
+    .divide-label {
+      font-family: 'Inter', sans-serif;
+      font-weight: 700;
+      font-size: 8.5px;
+      letter-spacing: 0.11em;
+      text-transform: uppercase;
+      color: #b91c1c;
+      background: rgba(255, 255, 255, 0.82);
+      padding: 1px 6px;
+      border-radius: 9999px;
+      border: 1px solid rgba(220, 38, 38, 0.35);
+      white-space: nowrap;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+    }
+
+    /* Headwaters & Mouth Pins */
+    .endpoint-pin {
+      width: 24px;
+      height: 24px;
+      border-radius: 9999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 800;
+      color: #ffffff;
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+      transform: translate(-50%, -50%);
+    }
+    .endpoint-pin.source {
+      background: #10b981;
+    }
+    .endpoint-pin.mouth {
+      background: #0284c7;
+    }
+
+    /* Downstream Animated Flow Overlay */
+    @keyframes flowDownstream {
+      from { stroke-dashoffset: 36; }
+      to { stroke-dashoffset: 0; }
+    }
+    .river-flow-downstream {
+      stroke-dasharray: 8 10;
+      animation: flowDownstream 1.15s linear infinite;
+      pointer-events: none;
+    }
+
+    /* Leaflet Tooltip & Attribution Styling */
+    .leaflet-tooltip.custom-endpoint-tip {
+      background: rgba(15, 23, 42, 0.94);
+      border: 1px solid rgba(148, 163, 184, 0.4);
+      color: #f8fafc;
+      border-radius: 8px;
+      font-size: 11px;
+      font-weight: 500;
+      padding: 4px 8px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+    .leaflet-tooltip.custom-endpoint-tip::before {
+      border-top-color: rgba(15, 23, 42, 0.94);
+    }
+    .leaflet-control-attribution {
+      background: rgba(15, 23, 42, 0.65) !important;
+      color: #cbd5e1 !important;
+      font-size: 9px !important;
+      padding: 1px 5px !important;
+      border-top-left-radius: 6px;
+    }
+    .leaflet-control-attribution a {
+      color: #7dd3fc !important;
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body>
+
+  <!-- FULL-SCREEN INTERACTIVE WORLD MAP -->
+  <div id="map"></div>
+
+  <!-- TOP FLOATING BAR (Brand + Collapsible Global Search + Controls) -->
+  <header class="fixed top-0 left-0 right-0 z-[1000] pointer-events-none safe-top px-3">
+    <div class="max-w-3xl mx-auto flex items-center justify-between gap-2 pointer-events-auto">
+
+      <!-- Left: Compact Brand Badge -->
+      <div id="brandBadge" class="flex items-center gap-2 bg-slate-900/90 backdrop-blur-md border border-slate-700/75 rounded-xl shadow-lg px-3 py-2 shrink-0">
+        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]"></span>
+        <span class="text-xs sm:text-sm font-bold tracking-tight text-white">RiverAtlas <span class="text-emerald-400">World</span></span>
+      </div>
+
+      <!-- Collapsible Global Search Bar -->
+      <div id="searchContainer" class="hidden relative flex-1 min-w-0">
+        <div class="flex items-center bg-slate-900/95 backdrop-blur-md border border-emerald-500/60 rounded-xl shadow-lg px-3 py-2">
+          <svg class="w-4 h-4 text-emerald-400 shrink-0 mr-2" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z"/>
+          </svg>
+          <input
+            id="searchInput"
+            type="text"
+            autocomplete="off"
+            placeholder="Search world rivers, countries, or basins (e.g. Danube, Mekong)..."
+            class="w-full bg-transparent text-sm text-slate-100 placeholder-slate-400 focus:outline-none"
+          />
+          <button id="closeSearchBtn" class="text-slate-400 hover:text-white ml-1.5 p-0.5" aria-label="Close search">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+        <ul id="searchResults" class="hidden absolute left-0 right-0 mt-1.5 max-h-72 overflow-y-auto bg-slate-900/95 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-2xl divide-y divide-slate-800 z-[1100]"></ul>
+      </div>
+
+      <!-- Right Action Buttons -->
+      <div class="flex items-center gap-1.5 shrink-0">
+        <!-- Search Trigger Button -->
+        <button
+          id="openSearchBtn"
+          class="flex items-center justify-center p-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-emerald-400 shadow-lg border border-slate-700/75 backdrop-blur-md transition active:scale-95"
+          aria-label="Search world rivers"
+          title="Search world rivers"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m1.85-5.15a7 7 0 11-14 0 7 7 0 0114 0z"/>
+          </svg>
+        </button>
+
+        <!-- Labels Toggle Button -->
+        <button
+          id="labelsToggleBtn"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-semibold shadow-lg border border-emerald-400/40 backdrop-blur-md transition active:scale-95"
+          title="Toggle river name labels"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/>
+          </svg>
+          <span id="labelsBtnText" class="hidden sm:inline">Labels ON</span>
+        </button>
+
+        <!-- Regional Drills Button -->
+        <button
+          id="drillsBtn"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-100 text-xs font-semibold shadow-lg border border-slate-700/75 backdrop-blur-md transition active:scale-95"
+          title="Continent & World Drills"
+        >
+          <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+          </svg>
+          <span>Drills</span>
+        </button>
+
+        <!-- Layers / Settings Button -->
+        <button
+          id="layersBtn"
+          class="flex items-center justify-center p-2.5 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-100 shadow-lg border border-slate-700/75 backdrop-blur-md transition active:scale-95"
+          aria-label="Map Layers and Settings"
+          title="Map Layers & Settings"
+        >
+          <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- ACTIVE DRILL PROMPT BANNER -->
+    <div id="drillBanner" class="hidden max-w-xl mx-auto mt-2.5 pointer-events-auto bg-slate-900/95 backdrop-blur-md border border-amber-500/50 rounded-2xl shadow-2xl px-4 py-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span id="drillRegionTag" class="text-[10px] uppercase tracking-wider text-amber-400 font-bold">World Drill</span>
+            <span id="drillProgress" class="text-[11px] font-semibold text-slate-400">1 / 12</span>
+          </div>
+          <p id="drillPrompt" class="text-base sm:text-lg font-bold text-white truncate mt-0.5">Find: Amazon River</p>
+        </div>
+        <div class="text-right shrink-0">
+          <div class="text-[10px] uppercase text-slate-400">Streak</div>
+          <div id="drillStreak" class="text-sm font-bold text-amber-400">0</div>
+        </div>
+      </div>
+      <div class="mt-2.5 flex items-center justify-between gap-2">
+        <p id="drillFeedback" class="text-xs text-slate-300 truncate">Tap the river line on the map.</p>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="drillHintBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-sky-300 border border-slate-700 transition">Hint</button>
+          <button id="drillSkipBtn" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 border border-slate-700 transition">Skip</button>
+          <button id="drillExitBtn" class="px-2.5 py-1 rounded-lg bg-rose-600/85 hover:bg-rose-600 text-xs font-medium text-white transition">Exit</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- BOTTOM-LEFT STATUS STACK -->
+  <div id="statusStack" class="fixed bottom-4 left-3 z-[900] flex flex-col items-start gap-1.5 pointer-events-none safe-bottom transition-all duration-300">
+    <!-- Ocean Basin Legend (Shown only when Basin Colors ON) -->
+    <div id="watershedLegend" class="hidden pointer-events-auto bg-slate-900/90 backdrop-blur-md border border-slate-700/75 rounded-xl px-3 py-2 shadow-lg max-w-[255px]">
+      <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">Ocean &amp; Drainage Basins</div>
+      <div class="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-slate-200">
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#0284c7]"></span>Atlantic</span>
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#059669]"></span>Pacific</span>
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#d97706]"></span>Indian Ocean</span>
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#6366f1]"></span>Arctic Ocean</span>
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#7c3aed]"></span>Med / Black Sea</span>
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#dc2626]"></span>Inland / Closed</span>
+      </div>
+    </div>
+
+    <!-- Live Data Tier Pill -->
+    <div class="flex items-center gap-2 bg-slate-900/90 backdrop-blur-md border border-slate-700/75 rounded-full px-3 py-1.5 shadow-lg text-xs text-slate-200">
+      <svg id="tierSpinner" class="hidden w-3.5 h-3.5 text-emerald-400 animate-spin shrink-0" fill="none" viewBox="0 0 24 24">
+        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+      </svg>
+      <span id="tierDot" class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+      <span id="zoomTierText" class="font-medium">Major World Rivers • Zoom in for more</span>
+    </div>
+  </div>
+
+  <!-- RIVER DETAIL BOTTOM SHEET (Tap-to-Highlight) -->
+  <section
+    id="riverDrawer"
+    class="fixed bottom-0 left-0 right-0 z-[1050] transform translate-y-full transition-transform duration-300 ease-out px-3 pb-3 safe-bottom pointer-events-none"
+  >
+    <div class="max-w-xl mx-auto bg-slate-900/95 backdrop-blur-lg border border-slate-700/80 rounded-2xl shadow-2xl p-4 pointer-events-auto max-h-[65dvh] overflow-y-auto no-scrollbar">
+      <!-- Header -->
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 id="drawerRiverName" class="text-lg font-bold text-white leading-tight">Amazon River</h2>
+            <span id="drawerTierBadge" class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">South America</span>
+            <span id="drawerStudiedBadge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">✓ Studied</span>
+          </div>
+          <div class="flex items-center flex-wrap gap-x-2.5 gap-y-0.5 mt-1 text-xs">
+            <span id="drawerLength" class="text-amber-300 font-semibold">~4,000 mi</span>
+            <span id="drawerCountries" class="text-slate-300 font-medium"></span>
+            <span id="drawerElevDrop" class="text-slate-400 font-medium"></span>
+          </div>
+        </div>
+        <button id="closeDrawerBtn" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition shrink-0" aria-label="Close river card">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Topographic Route Note -->
+      <p id="drawerTopoNote" class="mt-2.5 text-xs sm:text-sm text-slate-300 leading-relaxed"></p>
+
+      <!-- Hydrologic Network Connections (Parent & Tributaries Chips) -->
+      <div id="drawerNetworkBox" class="mt-3 space-y-2">
+        <div id="drawerParentRow" class="hidden flex items-center flex-wrap gap-1.5 text-xs">
+          <span class="text-slate-400 font-medium">Flows into:</span>
+          <button id="drawerParentChip" class="px-2.5 py-0.5 rounded-full bg-sky-500/20 hover:bg-sky-500/35 text-sky-300 border border-sky-400/40 font-semibold transition"></button>
+        </div>
+        <div id="drawerTribsRow" class="hidden flex items-center flex-wrap gap-1.5 text-xs">
+          <span class="text-slate-400 font-medium">Tributaries:</span>
+          <div id="drawerTribsList" class="inline-flex flex-wrap gap-1.5"></div>
+        </div>
+      </div>
+
+      <!-- Expandable Watershed Info (Hidden by Default) -->
+      <div class="mt-3">
+        <button id="toggleWatershedInfoBtn" class="text-xs font-medium text-emerald-400 hover:text-emerald-300 flex items-center gap-1 transition">
+          <svg id="watershedChevron" class="w-3.5 h-3.5 transition-transform" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+          </svg>
+          <span id="watershedToggleText">Show Watershed Info</span>
+        </button>
+        <div id="drawerWatershedBox" class="hidden mt-2 p-2.5 rounded-xl bg-slate-800/80 border border-slate-700/70 text-xs text-slate-300 space-y-1">
+          <div><span class="text-slate-400">Drainage Basin:</span> <span id="drawerBasin" class="text-white font-semibold"></span></div>
+          <div><span class="text-slate-400">Headwaters:</span> <span id="drawerSource" class="text-emerald-300 font-medium"></span></div>
+          <div><span class="text-slate-400">Mouth:</span> <span id="drawerMouth" class="text-sky-300 font-medium"></span></div>
+        </div>
+      </div>
+
+      <!-- Bottom Action Buttons -->
+      <div class="mt-3.5 pt-3 border-t border-slate-800 flex items-center gap-2">
+        <button id="fitRouteBtn" class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition active:scale-95">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/>
+          </svg>
+          Fit Full Route
+        </button>
+        <button id="markStudiedBtn" class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-700 transition active:scale-95">
+          Mark Studied
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- LAYERS & SETTINGS DRAWER (Slide-Over) -->
+  <div id="layersOverlay" class="hidden fixed inset-0 z-[1200] bg-slate-950/60 backdrop-blur-xs">
+    <aside class="absolute right-0 top-0 bottom-0 w-80 max-w-[88vw] bg-slate-900 border-l border-slate-800 shadow-2xl flex flex-col safe-top safe-bottom">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-slate-800">
+        <h3 class="text-sm font-bold text-white tracking-tight">Map Layers &amp; Settings</h3>
+        <button id="closeLayersBtn" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300" aria-label="Close layers drawer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-4 space-y-5 no-scrollbar">
+        <!-- Basemap Selection -->
+        <div>
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">Global Topographic Basemap</div>
+          <div class="grid grid-cols-1 gap-1.5" id="basemapOptions">
+            <button data-basemap="esriTopo" class="basemap-btn text-left px-3 py-2 rounded-xl border text-xs font-medium transition">Esri World Topo <span class="block text-[10px] text-slate-400 font-normal">Clean terrain + subtle global labels</span></button>
+            <button data-basemap="hillshade" class="basemap-btn text-left px-3 py-2 rounded-xl border text-xs font-medium transition">Pure Relief (Hillshade) <span class="block text-[10px] text-slate-400 font-normal">Clutter-free mountain ranges &amp; valleys</span></button>
+            <button data-basemap="openTopo" class="basemap-btn text-left px-3 py-2 rounded-xl border text-xs font-medium transition">OpenTopoMap <span class="block text-[10px] text-slate-400 font-normal">Global elevation tints &amp; contours</span></button>
+            <button data-basemap="satellite" class="basemap-btn text-left px-3 py-2 rounded-xl border text-xs font-medium transition">Satellite Imagery <span class="block text-[10px] text-slate-400 font-normal">Esri World Imagery</span></button>
+            <button data-basemap="darkAtlas" class="basemap-btn text-left px-3 py-2 rounded-xl border text-xs font-medium transition">Dark Atlas <span class="block text-[10px] text-slate-400 font-normal">High-contrast dark map for OLED screens</span></button>
+          </div>
+        </div>
+
+        <!-- River Detail Density -->
+        <div>
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">River Detail Level</div>
+          <div class="grid grid-cols-2 gap-1.5" id="densityOptions">
+            <button data-density="auto" class="density-btn px-2.5 py-2 rounded-xl border text-xs font-semibold transition">Auto (Zoom)</button>
+            <button data-density="major" class="density-btn px-2.5 py-2 rounded-xl border text-xs font-semibold transition">Major (~55)</button>
+            <button data-density="continental" class="density-btn px-2.5 py-2 rounded-xl border text-xs font-semibold transition">Continental</button>
+            <button data-density="all" class="density-btn px-2.5 py-2 rounded-xl border text-xs font-semibold transition">Full World</button>
+          </div>
+          <p class="mt-1.5 text-[11px] text-slate-400">Auto starts with ~55 iconic trunk rivers globally, then progressively reveals ~350–450+ significant world rivers as you zoom into continents.</p>
+        </div>
+
+        <!-- Toggles -->
+        <div class="space-y-2.5">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Overlays &amp; Filters</div>
+
+          <label class="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-800/60 border border-slate-800 cursor-pointer">
+            <div>
+              <div class="text-xs font-semibold text-slate-100">Mountain Ranges &amp; Divides</div>
+              <div class="text-[10px] text-slate-400">Major ranges &amp; continental divides</div>
+            </div>
+            <input id="toggleTerrain" type="checkbox" checked class="w-4 h-4 accent-emerald-500 rounded cursor-pointer" />
+          </label>
+
+          <label class="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-800/60 border border-slate-800 cursor-pointer">
+            <div>
+              <div class="text-xs font-semibold text-slate-100">Ocean Basin Colors</div>
+              <div class="text-[10px] text-slate-400">Color-code rivers by ocean or inland sink</div>
+            </div>
+            <input id="toggleWatershedColors" type="checkbox" class="w-4 h-4 accent-emerald-500 rounded cursor-pointer" />
+          </label>
+
+          <label class="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-slate-800/60 border border-slate-800 cursor-pointer">
+            <div>
+              <div class="text-xs font-semibold text-slate-100">Country Borders</div>
+              <div class="text-[10px] text-slate-400">Subtle international boundary lines</div>
+            </div>
+            <input id="toggleCountries" type="checkbox" checked class="w-4 h-4 accent-emerald-500 rounded cursor-pointer" />
+          </label>
+        </div>
+
+        <!-- Quick Continent Jump -->
+        <div>
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">Quick Jump</div>
+          <div class="grid grid-cols-3 gap-1.5" id="continentJumps">
+            <button data-jump="world" class="jump-btn px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-slate-200 border border-slate-700">World</button>
+            <button data-jump="na" class="jump-btn px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-slate-200 border border-slate-700">N. America</button>
+            <button data-jump="sa" class="jump-btn px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-slate-200 border border-slate-700">S. America</button>
+            <button data-jump="eu" class="jump-btn px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-slate-200 border border-slate-700">Europe</button>
+            <button data-jump="af" class="jump-btn px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-slate-200 border border-slate-700">Africa</button>
+            <button data-jump="as" class="jump-btn px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-slate-200 border border-slate-700">Asia</button>
+            <button data-jump="oc" class="jump-btn px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-slate-200 border border-slate-700">Oceania</button>
+          </div>
+        </div>
+
+        <!-- Study Progress -->
+        <div class="p-3 rounded-xl bg-slate-800/60 border border-slate-800">
+          <div class="flex items-center justify-between text-xs mb-1.5">
+            <span class="font-semibold text-slate-200">Studied World Rivers</span>
+            <span id="studiedCountText" class="text-emerald-400 font-bold">0 studied</span>
+          </div>
+          <div class="w-full h-2 rounded-full bg-slate-950 overflow-hidden">
+            <div id="studiedProgressBar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 0%"></div>
+          </div>
+          <button id="resetProgressBtn" class="mt-2.5 text-[11px] text-rose-400 hover:text-rose-300 font-medium">Reset studied tracker</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- REGIONAL DRILLS MODAL -->
+  <div id="drillsModal" class="hidden fixed inset-0 z-[1300] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl overflow-hidden">
+      <div class="flex items-center justify-between px-4 py-3.5 border-b border-slate-800">
+        <div>
+          <h3 class="text-base font-bold text-white">World &amp; Continent Drills</h3>
+          <p class="text-xs text-slate-400">Labels hide automatically. Tap each river's route.</p>
+        </div>
+        <button id="closeDrillsModalBtn" class="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div id="drillRegionsList" class="p-4 space-y-2 max-h-[65dvh] overflow-y-auto no-scrollbar"></div>
+    </div>
+  </div>
+
+  <!-- DRILL COMPLETE SUMMARY MODAL -->
+  <div id="drillSummaryModal" class="hidden fixed inset-0 z-[1350] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl p-5 text-center">
+      <div class="w-12 h-12 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-400 flex items-center justify-center mx-auto mb-3">
+        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+        </svg>
+      </div>
+      <h3 id="summaryTitle" class="text-lg font-bold text-white">Drill Complete!</h3>
+      <p id="summarySubtitle" class="text-xs text-slate-400 mt-0.5"></p>
+      <div class="grid grid-cols-3 gap-2 my-4">
+        <div class="bg-slate-800/80 rounded-xl p-2.5">
+          <div class="text-[10px] uppercase text-slate-400">First-Try</div>
+          <div id="summaryScore" class="text-base font-bold text-emerald-400">0/0</div>
+        </div>
+        <div class="bg-slate-800/80 rounded-xl p-2.5">
+          <div class="text-[10px] uppercase text-slate-400">Accuracy</div>
+          <div id="summaryAcc" class="text-base font-bold text-sky-400">0%</div>
+        </div>
+        <div class="bg-slate-800/80 rounded-xl p-2.5">
+          <div class="text-[10px] uppercase text-slate-400">Best Streak</div>
+          <div id="summaryStreak" class="text-base font-bold text-amber-400">0</div>
+        </div>
+      </div>
+      <div class="flex flex-col gap-2">
+        <button id="retryMissedBtn" class="hidden w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition">Retry Missed Rivers</button>
+        <button id="replayRegionBtn" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs transition">Play Region Again</button>
+        <button id="closeSummaryBtn" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-medium text-xs transition">Back to Map</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (() => {
+    'use strict';
+
+    // =========================================================================
+    // 1. CURATED WORLD RIVERS CORE (56 Iconic Rivers across 6 Continents)
+    //    Ordered Downstream: Headwaters -> Mouth
+    // =========================================================================
+    const BASIN_COLORS = {
+      'Atlantic Ocean': '#0284c7',
+      'Pacific Ocean': '#059669',
+      'Indian Ocean': '#d97706',
+      'Arctic Ocean': '#6366f1',
+      'Mediterranean / Black Sea': '#7c3aed',
+      'Inland / Endorheic': '#dc2626'
+    };
+
+    const CURATED_RIVERS = [
+      // ==================== SOUTH AMERICA ====================
+      {
+        id: 'amazon', name: 'Amazon River', aliases: ['Amazon', 'Amazonas', 'Solimoes', 'Maranon'],
+        continent: 'South America', tier: 1, lengthMi: 4000, countries: 'Peru, Colombia, Brazil',
+        basin: 'Atlantic Ocean', source: 'Peruvian Andes (Apurímac, 17,000 ft)', mouth: 'Atlantic Ocean, Brazil (0 ft)', elevDrop: '17,000 ft drop',
+        flowsInto: null, tributaries: ['Madeira River', 'Rio Negro', 'Tapajós River', 'Xingu River', 'Purus River'],
+        topoNote: 'Earth’s largest river by water volume—accounting for roughly a fifth of all river flow into the oceans. Born high in the snowfields of Peru barely 100 miles from the Pacific, it plunges east across the entire equatorial Amazon Basin to the Atlantic.',
+        coords: [[-15.5,-71.7],[-10.5,-74.0],[-4.5,-73.5],[-3.7,-73.2],[-4.2,-69.9],[-3.4,-64.7],[-3.1,-60.0],[-2.4,-54.7],[-1.5,-52.0],[-0.1,-49.5]]
+      },
+      {
+        id: 'madeira', name: 'Madeira River', aliases: ['Madeira', 'Mamore'],
+        continent: 'South America', tier: 1, lengthMi: 2100, countries: 'Bolivia, Brazil',
+        basin: 'Atlantic Ocean', source: 'Bolivian Andes (via Mamoré/Beni)', mouth: 'Amazon River, Brazil (95 ft)', elevDrop: '14,000+ ft drop',
+        flowsInto: 'Amazon River', tributaries: [],
+        topoNote: 'Largest tributary of the Amazon, carrying massive sediment loads off the Bolivian Andes northeast through Rondônia’s rainforest to join the Amazon just east of Manaus.',
+        coords: [[-10.4,-65.4],[-8.8,-63.9],[-7.5,-63.0],[-5.8,-61.3],[-3.4,-58.8]]
+      },
+      {
+        id: 'rio-negro', name: 'Rio Negro', aliases: ['Negro', 'Guainia'],
+        continent: 'South America', tier: 1, lengthMi: 1400, countries: 'Colombia, Venezuela, Brazil',
+        basin: 'Atlantic Ocean', source: 'Colombian Guiana Shield', mouth: 'Amazon River at Manaus, Brazil (100 ft)', elevDrop: '1,000 ft drop',
+        flowsInto: 'Amazon River', tributaries: [],
+        topoNote: 'World’s largest blackwater river, tea-dark from rainforest tannins. Famously runs side-by-side with the sandy Amazon for miles at the "Meeting of Waters" in Manaus without mixing.',
+        coords: [[2.0,-67.1],[0.0,-67.1],[-0.5,-64.8],[-1.5,-62.2],[-3.1,-60.0]]
+      },
+      {
+        id: 'parana', name: 'Paraná River', aliases: ['Parana', 'Paraná', 'Rio de la Plata'],
+        continent: 'South America', tier: 1, lengthMi: 3030, countries: 'Brazil, Paraguay, Argentina',
+        basin: 'Atlantic Ocean', source: 'Brazilian Highlands (Paranaíba/Grande)', mouth: 'Río de la Plata / Atlantic (0 ft)', elevDrop: '3,600 ft drop',
+        flowsInto: null, tributaries: ['Paraguay River', 'Uruguay River'],
+        topoNote: 'South America’s second-longest river. Cascades off the Brazilian plateau past Itaipu Dam and Iguazu Falls before meandering south across the flat Pampas into the vast Río de la Plata estuary.',
+        coords: [[-20.1,-51.0],[-22.5,-53.0],[-25.5,-54.6],[-27.3,-55.9],[-27.5,-58.8],[-31.7,-60.5],[-32.9,-60.6],[-34.4,-58.5]]
+      },
+      {
+        id: 'paraguay', name: 'Paraguay River', aliases: ['Paraguay'],
+        continent: 'South America', tier: 2, lengthMi: 1675, countries: 'Brazil, Bolivia, Paraguay, Argentina',
+        basin: 'Atlantic Ocean', source: 'Mato Grosso, Brazil (1,000 ft)', mouth: 'Paraná River, Argentina (165 ft)', elevDrop: '835 ft drop',
+        flowsInto: 'Paraná River', tributaries: [],
+        topoNote: 'Winds almost due south through the Pantanal—the world’s largest tropical wetland—before bisecting Paraguay past Asunción into the Paraná.',
+        coords: [[-14.5,-56.5],[-17.5,-57.5],[-19.5,-57.9],[-22.0,-57.9],[-25.3,-57.6],[-27.3,-58.6]]
+      },
+      {
+        id: 'orinoco', name: 'Orinoco River', aliases: ['Orinoco'],
+        continent: 'South America', tier: 1, lengthMi: 1400, countries: 'Venezuela, Colombia',
+        basin: 'Atlantic Ocean', source: 'Parima Mountains, Venezuela (3,435 ft)', mouth: 'Atlantic Ocean (Orinoco Delta, 0 ft)', elevDrop: '3,435 ft drop',
+        flowsInto: null, tributaries: ['Caroní River', 'Apure River'],
+        topoNote: 'Traces a gigantic sweeping arc around the ancient Guiana Shield—and remarkably links naturally to the Amazon system via the Casiquiare Canal bifurcation before fanning into a huge jungle delta.',
+        coords: [[2.3,-63.4],[3.2,-65.9],[4.0,-67.7],[6.2,-67.5],[7.7,-66.2],[8.1,-63.5],[8.6,-61.6],[9.0,-60.7]]
+      },
+      {
+        id: 'sao-francisco', name: 'São Francisco River', aliases: ['Sao Francisco', 'São Francisco'],
+        continent: 'South America', tier: 2, lengthMi: 1810, countries: 'Brazil',
+        basin: 'Atlantic Ocean', source: 'Serra da Canastra, Minas Gerais (4,000 ft)', mouth: 'Atlantic Ocean, NE Brazil (0 ft)', elevDrop: '4,000 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'Brazil’s great inland lifeline. Runs north for over 1,000 miles through the semi-arid Sertão backcountry parallel to the coast before making a hard right turn east over Paulo Afonso Falls to the Atlantic.',
+        coords: [[-20.2,-46.4],[-17.2,-44.9],[-13.2,-43.4],[-9.4,-40.5],[-9.4,-38.2],[-10.5,-36.4]]
+      },
+      {
+        id: 'magdalena', name: 'Magdalena River', aliases: ['Magdalena'],
+        continent: 'South America', tier: 2, lengthMi: 950, countries: 'Colombia',
+        basin: 'Atlantic Ocean', source: 'Colombian Massif (Andes, 12,090 ft)', mouth: 'Caribbean Sea at Barranquilla (0 ft)', elevDrop: '12,090 ft drop',
+        flowsInto: null, tributaries: ['Cauca River'],
+        topoNote: 'Flows straight north for nearly a thousand miles trapped in a deep tectonic trough between Colombia’s Central and Eastern Andean cordilleras before emptying into the Caribbean.',
+        coords: [[1.9,-76.6],[3.0,-75.3],[5.2,-74.7],[7.1,-73.9],[9.2,-74.7],[11.1,-74.8]]
+      },
+
+      // ==================== NORTH AMERICA ====================
+      {
+        id: 'mississippi', name: 'Mississippi River', aliases: ['Mississippi'],
+        continent: 'North America', tier: 1, lengthMi: 2340, countries: 'United States',
+        basin: 'Atlantic Ocean', source: 'Lake Itasca, MN (1,475 ft)', mouth: 'Gulf of Mexico, LA (0 ft)', elevDrop: '1,475 ft drop',
+        flowsInto: null, tributaries: ['Missouri River', 'Ohio River', 'Arkansas River'],
+        topoNote: 'Central drainage spine of North America, collecting water from the Rockies to the Appalachians across 41% of the contiguous US before building the bird-foot delta into the Gulf of Mexico.',
+        coords: [[47.2,-95.2],[44.9,-93.2],[41.5,-90.6],[38.6,-90.2],[37.0,-89.2],[35.1,-90.1],[32.3,-90.9],[29.9,-90.1],[29.1,-89.2]]
+      },
+      {
+        id: 'missouri', name: 'Missouri River', aliases: ['Missouri'],
+        continent: 'North America', tier: 1, lengthMi: 2341, countries: 'United States',
+        basin: 'Atlantic Ocean', source: 'Three Forks, MT (4,045 ft)', mouth: 'Mississippi River near St. Louis, MO (400 ft)', elevDrop: '3,645 ft drop',
+        flowsInto: 'Mississippi River', tributaries: [],
+        topoNote: 'Longest river in North America. Sweeps east off the Montana Rockies across the northern Great Plains before turning southeast along Ice Age glacial margins to join the Mississippi.',
+        coords: [[45.9,-111.5],[47.9,-110.5],[48.0,-104.0],[46.8,-100.8],[44.4,-100.3],[42.5,-96.4],[39.1,-94.6],[38.8,-90.1]]
+      },
+      {
+        id: 'ohio', name: 'Ohio River', aliases: ['Ohio'],
+        continent: 'North America', tier: 2, lengthMi: 981, countries: 'United States',
+        basin: 'Atlantic Ocean', source: 'Pittsburgh, PA (730 ft)', mouth: 'Mississippi River at Cairo, IL (290 ft)', elevDrop: '440 ft drop',
+        flowsInto: 'Mississippi River', tributaries: [],
+        topoNote: 'Drains the western slopes of the Appalachians and contributes the largest share of water volume to the lower Mississippi.',
+        coords: [[40.4,-80.0],[39.4,-81.5],[38.4,-82.4],[39.1,-84.5],[38.3,-85.8],[37.0,-89.2]]
+      },
+      {
+        id: 'arkansas', name: 'Arkansas River', aliases: ['Arkansas'],
+        continent: 'North America', tier: 2, lengthMi: 1469, countries: 'United States',
+        basin: 'Atlantic Ocean', source: 'Leadville, CO (10,150 ft)', mouth: 'Mississippi River, AR (112 ft)', elevDrop: '10,038 ft drop',
+        flowsInto: 'Mississippi River', tributaries: [],
+        topoNote: 'Drops off Colorado’s Sawatch Range through Royal Gorge and runs southeast across the High Plains and between the Ozark and Ouachita Mountains.',
+        coords: [[39.3,-106.3],[38.3,-104.6],[38.0,-100.9],[37.7,-97.3],[36.1,-96.0],[34.7,-92.3],[33.8,-91.1]]
+      },
+      {
+        id: 'st-lawrence', name: 'St. Lawrence River', aliases: ['Saint Lawrence', 'St Lawrence'],
+        continent: 'North America', tier: 1, lengthMi: 744, countries: 'Canada, United States',
+        basin: 'Atlantic Ocean', source: 'Lake Ontario (243 ft)', mouth: 'Gulf of St. Lawrence / Atlantic (0 ft)', elevDrop: '243 ft drop',
+        flowsInto: null, tributaries: ['Ottawa River'],
+        topoNote: 'Drains the entire Great Lakes chain northeast through a broad glacially carved structural valley past Montreal and Quebec City into the North Atlantic.',
+        coords: [[44.2,-76.5],[45.0,-74.7],[45.5,-73.5],[46.8,-71.2],[48.2,-69.5],[49.2,-67.5]]
+      },
+      {
+        id: 'mackenzie', name: 'Mackenzie River', aliases: ['Mackenzie', 'Slave', 'Peace', 'Athabasca'],
+        continent: 'North America', tier: 1, lengthMi: 2635, countries: 'Canada',
+        basin: 'Arctic Ocean', source: 'Great Slave Lake (via Finlay/Peace system)', mouth: 'Beaufort Sea / Arctic Ocean (0 ft)', elevDrop: '512 ft drop',
+        flowsInto: null, tributaries: ['Liard River'],
+        topoNote: 'Canada’s longest river system. Exits Great Slave Lake and runs northwest along the eastern edge of the Mackenzie Mountains through boreal tundra to a massive Arctic delta.',
+        coords: [[61.2,-117.5],[61.8,-121.3],[63.2,-123.6],[65.3,-126.8],[67.4,-133.7],[68.9,-135.8]]
+      },
+      {
+        id: 'yukon', name: 'Yukon River', aliases: ['Yukon'],
+        continent: 'North America', tier: 1, lengthMi: 1980, countries: 'Canada, United States (Alaska)',
+        basin: 'Pacific Ocean', source: 'Coast Mountains, BC/Yukon (2,100 ft)', mouth: 'Bering Sea, Alaska (0 ft)', elevDrop: '2,100 ft drop',
+        flowsInto: null, tributaries: ['Tanana River', 'Porcupine River'],
+        topoNote: 'Rises just miles from the Pacific coast in British Columbia yet arcs nearly 2,000 miles northwest across the Yukon and interior Alaska—grazing the Arctic Circle—before emptying into the Bering Sea.',
+        coords: [[60.7,-135.0],[64.1,-139.4],[64.8,-141.2],[66.6,-145.3],[65.2,-152.0],[64.7,-156.9],[61.9,-162.9],[62.6,-164.8]]
+      },
+      {
+        id: 'columbia', name: 'Columbia River', aliases: ['Columbia'],
+        continent: 'North America', tier: 1, lengthMi: 1243, countries: 'Canada, United States',
+        basin: 'Pacific Ocean', source: 'Columbia Lake, BC (2,690 ft)', mouth: 'Pacific Ocean at Astoria, OR (0 ft)', elevDrop: '2,690 ft drop',
+        flowsInto: null, tributaries: ['Snake River'],
+        topoNote: 'Largest Pacific-draining river in North America by volume. Loops across Washington’s basalt plateau before slicing directly through the Cascade volcanic arc at the Columbia River Gorge.',
+        coords: [[50.2,-115.8],[52.1,-118.4],[49.0,-117.6],[47.4,-120.3],[46.2,-119.0],[45.6,-121.2],[46.2,-124.0]]
+      },
+      {
+        id: 'colorado', name: 'Colorado River', aliases: ['Colorado'],
+        continent: 'North America', tier: 1, lengthMi: 1450, countries: 'United States, Mexico',
+        basin: 'Pacific Ocean', source: 'Rocky Mountain NP, CO (10,184 ft)', mouth: 'Gulf of California, Mexico (0 ft)', elevDrop: '10,184 ft drop',
+        flowsInto: null, tributaries: ['Green River'],
+        topoNote: 'Sculptor of the Colorado Plateau. Plunges southwest off the Continental Divide through Moab and the mile-deep Grand Canyon before crossing the Sonoran Desert to Mexico.',
+        coords: [[40.5,-105.8],[39.1,-108.6],[38.2,-109.9],[36.9,-111.5],[36.1,-112.1],[36.0,-114.7],[32.7,-114.6],[31.8,-114.8]]
+      },
+      {
+        id: 'rio-grande', name: 'Rio Grande', aliases: ['Rio Grande', 'Río Grande', 'Rio Bravo'],
+        continent: 'North America', tier: 1, lengthMi: 1896, countries: 'United States, Mexico',
+        basin: 'Atlantic Ocean', source: 'San Juan Mountains, CO (12,000 ft)', mouth: 'Gulf of Mexico (0 ft)', elevDrop: '12,000 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'Slices straight south down the tectonic Rio Grande Rift through New Mexico, carves Big Bend’s limestone canyons, and defines the entire Texas–Mexico border.',
+        coords: [[37.8,-107.5],[35.1,-106.7],[31.8,-106.5],[29.2,-103.5],[29.4,-100.9],[27.5,-99.5],[25.9,-97.1]]
+      },
+
+      // ==================== EUROPE ====================
+      {
+        id: 'volga', name: 'Volga River', aliases: ['Volga'],
+        continent: 'Europe', tier: 1, lengthMi: 2194, countries: 'Russia',
+        basin: 'Inland / Endorheic', source: 'Valdai Hills, NW Russia (748 ft)', mouth: 'Caspian Sea (-92 ft below sea level)', elevDrop: '840 ft drop',
+        flowsInto: null, tributaries: ['Kama River', 'Oka River'],
+        topoNote: 'Europe’s longest river—and the largest river on Earth that never reaches an ocean. Winds lazily across the Russian Plain past Kazan and Volgograd to empty below sea level into the landlocked Caspian Sea.',
+        coords: [[57.2,32.5],[56.9,35.9],[57.6,39.9],[56.3,44.0],[55.8,49.1],[53.2,50.1],[51.5,46.0],[48.7,44.5],[46.3,48.0],[45.8,48.5]]
+      },
+      {
+        id: 'danube', name: 'Danube River', aliases: ['Danube', 'Donau', 'Dunarea'],
+        continent: 'Europe', tier: 1, lengthMi: 1770, countries: 'Germany, Austria, Slovakia, Hungary, Croatia, Serbia, Romania, Bulgaria, Moldova, Ukraine',
+        basin: 'Mediterranean / Black Sea', source: 'Black Forest, Germany (3,537 ft)', mouth: 'Black Sea, Romania/Ukraine (0 ft)', elevDrop: '3,537 ft drop',
+        flowsInto: null, tributaries: ['Tisza River', 'Sava River', 'Drava River'],
+        topoNote: 'Flows through more countries (10) than any river on Earth. Traces the northern foot of the Alps past Vienna, cuts through Budapest and the dramatic Iron Gates gorge of the Carpathians, and exits into the Black Sea.',
+        coords: [[48.0,8.2],[49.0,12.1],[48.2,16.4],[47.5,19.0],[45.2,19.8],[44.8,20.5],[44.7,22.5],[43.8,25.9],[45.4,28.0],[45.2,29.7]]
+      },
+      {
+        id: 'rhine', name: 'Rhine River', aliases: ['Rhine', 'Rhein', 'Rijn'],
+        continent: 'Europe', tier: 1, lengthMi: 760, countries: 'Switzerland, Austria, Germany, France, Netherlands',
+        basin: 'Atlantic Ocean', source: 'Swiss Alps (Lake Toma, 7,694 ft)', mouth: 'North Sea at Rotterdam, Netherlands (0 ft)', elevDrop: '7,694 ft drop',
+        flowsInto: null, tributaries: ['Main River', 'Moselle River'],
+        topoNote: 'Western Europe’s industrial artery. Plunges out of the Swiss Alps through Lake Constance, rides the flat Upper Rhine Rift Valley, slices through the castle-lined Rhine Gorge, and fans into the Dutch North Sea delta.',
+        coords: [[46.6,8.7],[47.6,9.4],[47.6,7.6],[48.6,7.8],[50.0,8.3],[50.4,7.6],[50.9,6.9],[51.8,6.1],[51.9,4.1]]
+      },
+      {
+        id: 'dnieper', name: 'Dnieper River', aliases: ['Dnieper', 'Dnipro', 'Dnepr'],
+        continent: 'Europe', tier: 1, lengthMi: 1368, countries: 'Russia, Belarus, Ukraine',
+        basin: 'Mediterranean / Black Sea', source: 'Valdai Hills, Russia (720 ft)', mouth: 'Black Sea, Ukraine (0 ft)', elevDrop: '720 ft drop',
+        flowsInto: null, tributaries: ['Pripyat River', 'Desna River'],
+        topoNote: 'Rises in the same Russian hills as the Volga, then arcs south through Belarus and splits Ukraine in two past Kyiv, Dnipro, and Kherson into the Black Sea.',
+        coords: [[55.9,33.7],[54.8,32.0],[52.4,30.9],[50.4,30.5],[49.0,33.4],[48.5,35.0],[47.8,35.1],[46.6,32.6],[46.5,32.2]]
+      },
+      {
+        id: 'don', name: 'Don River', aliases: ['Don'],
+        continent: 'Europe', tier: 2, lengthMi: 1162, countries: 'Russia',
+        basin: 'Mediterranean / Black Sea', source: 'Novomoskovsk, Russia (590 ft)', mouth: 'Sea of Azov / Black Sea (0 ft)', elevDrop: '590 ft drop',
+        flowsInto: null, tributaries: ['Donets River'],
+        topoNote: 'Swings so close to the Volga near Volgograd (linked by the Volga–Don Canal) that it connects the landlocked Caspian Sea to the Black Sea and global oceans.',
+        coords: [[54.0,38.3],[51.7,39.2],[49.6,41.7],[48.7,43.5],[47.7,42.1],[47.2,39.7],[47.1,39.2]]
+      },
+      {
+        id: 'ural', name: 'Ural River', aliases: ['Ural'],
+        continent: 'Europe', tier: 2, lengthMi: 1509, countries: 'Russia, Kazakhstan',
+        basin: 'Inland / Endorheic', source: 'Southern Ural Mountains, Russia (2,090 ft)', mouth: 'Caspian Sea, Kazakhstan (-92 ft)', elevDrop: '2,182 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'Forms the traditional geographic boundary between Europe and Asia, sweeping south off the Ural Mountains across the Kazakh steppe into the northern Caspian Sea.',
+        coords: [[54.7,59.4],[51.2,58.5],[51.8,55.1],[51.2,51.4],[49.0,51.8],[47.1,51.9],[46.9,51.6]]
+      },
+      {
+        id: 'elbe', name: 'Elbe River', aliases: ['Elbe', 'Labe'],
+        continent: 'Europe', tier: 2, lengthMi: 678, countries: 'Czechia, Germany',
+        basin: 'Atlantic Ocean', source: 'Krkonoše Mountains, Czechia (4,547 ft)', mouth: 'North Sea near Hamburg, Germany (0 ft)', elevDrop: '4,547 ft drop',
+        flowsInto: null, tributaries: ['Vltava River'],
+        topoNote: 'Drains the Bohemian Basin past Prague (via the Vltava), breaks through sandstone cliffs at Saxon Switzerland near Dresden, and crosses northern Germany past Hamburg to the North Sea.',
+        coords: [[50.8,15.5],[50.1,15.2],[50.5,14.1],[51.1,13.7],[52.1,11.6],[53.5,10.0],[53.9,8.7]]
+      },
+      {
+        id: 'rhone', name: 'Rhône River', aliases: ['Rhone', 'Rhône'],
+        continent: 'Europe', tier: 2, lengthMi: 505, countries: 'Switzerland, France',
+        basin: 'Mediterranean / Black Sea', source: 'Rhône Glacier, Swiss Alps (7,244 ft)', mouth: 'Mediterranean Sea, France (0 ft)', elevDrop: '7,244 ft drop',
+        flowsInto: null, tributaries: ['Saône River'],
+        topoNote: 'Born high in the Swiss Alps alongside the Rhine, passes through Lake Geneva, and plunges straight south down the breezy Rhône corridor past Lyon and Avignon into the Mediterranean.',
+        coords: [[46.6,8.4],[46.2,7.0],[46.2,6.1],[45.8,4.8],[44.9,4.9],[43.9,4.8],[43.3,4.8]]
+      },
+      {
+        id: 'seine', name: 'Seine River', aliases: ['Seine'],
+        continent: 'Europe', tier: 2, lengthMi: 483, countries: 'France',
+        basin: 'Atlantic Ocean', source: 'Langres Plateau, Burgundy (1,463 ft)', mouth: 'English Channel at Le Havre (0 ft)', elevDrop: '1,463 ft drop',
+        flowsInto: null, tributaries: ['Marne River'],
+        topoNote: 'Carves deep, sinuous chalk-cliff meanders northwest across the Paris Basin right through the heart of Paris to the English Channel.',
+        coords: [[47.5,4.7],[48.3,4.1],[48.9,2.3],[49.4,1.1],[49.4,0.1]]
+      },
+      {
+        id: 'loire', name: 'Loire River', aliases: ['Loire'],
+        continent: 'Europe', tier: 2, lengthMi: 625, countries: 'France',
+        basin: 'Atlantic Ocean', source: 'Massif Central, France (4,619 ft)', mouth: 'Bay of Biscay / Atlantic (0 ft)', elevDrop: '4,619 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'France’s longest river—runs north off the volcanic Massif Central before bending sharply west at Orléans through the château-studded Loire Valley to Nantes.',
+        coords: [[44.8,4.2],[46.5,3.9],[47.9,1.9],[47.4,0.7],[47.2,-1.6],[47.3,-2.2]]
+      },
+      {
+        id: 'vistula', name: 'Vistula River', aliases: ['Vistula', 'Wisla'],
+        continent: 'Europe', tier: 2, lengthMi: 651, countries: 'Poland',
+        basin: 'Atlantic Ocean', source: 'Carpathian Mountains, Poland (3,629 ft)', mouth: 'Baltic Sea at Gdańsk (0 ft)', elevDrop: '3,629 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'Poland’s geographic spine, curving in a broad S-shape from the Carpathians through Kraków and Warsaw straight north to the Baltic Sea.',
+        coords: [[49.6,19.0],[50.1,19.9],[51.4,21.9],[52.2,21.0],[53.0,18.6],[54.3,18.9]]
+      },
+      {
+        id: 'po', name: 'Po River', aliases: ['Po'],
+        continent: 'Europe', tier: 2, lengthMi: 405, countries: 'Italy',
+        basin: 'Mediterranean / Black Sea', source: 'Cottian Alps (Monte Viso, 6,634 ft)', mouth: 'Adriatic Sea, Italy (0 ft)', elevDrop: '6,634 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'Italy’s longest river. Drains the southern wall of the Alps and northern Apennines straight east across the ultra-flat alluvial Po Valley past Turin to the Adriatic.',
+        coords: [[44.7,7.1],[45.1,7.7],[45.1,9.7],[45.0,11.1],[44.9,12.5]]
+      },
+      {
+        id: 'tagus', name: 'Tagus River', aliases: ['Tagus', 'Tajo', 'Tejo'],
+        continent: 'Europe', tier: 2, lengthMi: 626, countries: 'Spain, Portugal',
+        basin: 'Atlantic Ocean', source: 'Montes Universales, Spain (5,226 ft)', mouth: 'Atlantic Ocean at Lisbon, Portugal (0 ft)', elevDrop: '5,226 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'Longest river of the Iberian Peninsula. Cuts almost due west across Spain’s central Meseta plateau past Toledo before widening into Lisbon’s sweeping Atlantic estuary.',
+        coords: [[40.3,-1.7],[40.0,-3.6],[39.9,-4.0],[39.7,-7.5],[39.2,-8.7],[38.7,-9.2]]
+      },
+      {
+        id: 'thames', name: 'River Thames', aliases: ['Thames'],
+        continent: 'Europe', tier: 2, lengthMi: 215, countries: 'United Kingdom',
+        basin: 'Atlantic Ocean', source: 'Cotswold Hills, England (360 ft)', mouth: 'North Sea (0 ft)', elevDrop: '360 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'Flows gently east off the limestone Cotswolds through Oxford and Reading, turning into a wide tidal river through central London out to the North Sea.',
+        coords: [[51.7,-2.0],[51.7,-1.2],[51.5,-0.9],[51.5,-0.1],[51.5,0.7]]
+      },
+
+      // ==================== AFRICA ====================
+      {
+        id: 'nile', name: 'Nile River', aliases: ['Nile', 'White Nile'],
+        continent: 'Africa', tier: 1, lengthMi: 4130, countries: 'Uganda, South Sudan, Sudan, Egypt',
+        basin: 'Mediterranean / Black Sea', source: 'Lake Victoria / Kagera (3,720 ft)', mouth: 'Mediterranean Sea, Egypt (0 ft)', elevDrop: '3,720 ft drop',
+        flowsInto: null, tributaries: ['Blue Nile', 'Atbara River'],
+        topoNote: 'Iconic north-flowing desert lifeline. Exits Lake Victoria, winds through South Sudan’s vast Sudd wetlands, merges with the flood-driving Blue Nile at Khartoum, and slices 1,500 miles through the Sahara to the Egyptian delta.',
+        coords: [[0.4,33.2],[2.3,31.4],[4.9,31.6],[9.5,31.6],[15.6,32.5],[19.5,33.3],[22.0,31.3],[25.7,32.6],[30.0,31.2],[31.4,31.8]]
+      },
+      {
+        id: 'blue-nile', name: 'Blue Nile', aliases: ['Blue Nile', 'Abay'],
+        continent: 'Africa', tier: 1, lengthMi: 900, countries: 'Ethiopia, Sudan',
+        basin: 'Mediterranean / Black Sea', source: 'Lake Tana, Ethiopian Highlands (5,866 ft)', mouth: 'Nile River at Khartoum, Sudan (1,240 ft)', elevDrop: '4,626 ft drop',
+        flowsInto: 'Nile River', tributaries: [],
+        topoNote: 'Carves a mile-deep basalt canyon in a dramatic southward loop through the Ethiopian Highlands before turning northwest into Sudan—supplying over 80% of the Nile’s floodwater.',
+        coords: [[11.6,37.4],[10.0,38.2],[10.3,36.2],[11.2,35.0],[13.5,33.6],[15.6,32.5]]
+      },
+      {
+        id: 'congo', name: 'Congo River', aliases: ['Congo', 'Zaire', 'Lualaba'],
+        continent: 'Africa', tier: 1, lengthMi: 2920, countries: 'DR Congo, Republic of the Congo, Angola',
+        basin: 'Atlantic Ocean', source: 'Katanga Plateau / Lualaba (4,700 ft)', mouth: 'Atlantic Ocean (0 ft)', elevDrop: '4,700 ft drop',
+        flowsInto: null, tributaries: ['Ubangi River', 'Kasai River'],
+        topoNote: 'World’s deepest river (720+ ft) and second-largest by volume. Traces a huge horseshoe across the equatorial Congo Basin—crossing the Equator twice—before plunging down Livingstone Falls to the Atlantic.',
+        coords: [[-10.5,26.0],[-5.0,26.9],[0.5,25.2],[2.1,22.5],[0.0,18.2],[-4.3,15.3],[-5.8,13.5],[-6.0,12.4]]
+      },
+      {
+        id: 'ubangi', name: 'Ubangi River', aliases: ['Ubangi', 'Oubangui'],
+        continent: 'Africa', tier: 2, lengthMi: 1410, countries: 'Central African Republic, DR Congo, Rep. of Congo',
+        basin: 'Atlantic Ocean', source: 'Mbomou / Uele confluence', mouth: 'Congo River (1,000 ft)', elevDrop: '1,200 ft drop',
+        flowsInto: 'Congo River', tributaries: [],
+        topoNote: 'Largest right-bank tributary of the Congo, arching west past Bangui before turning due south through dense equatorial forest to meet the Congo.',
+        coords: [[4.1,22.4],[5.0,20.0],[4.4,18.6],[2.0,18.0],[-0.5,17.7]]
+      },
+      {
+        id: 'niger', name: 'Niger River', aliases: ['Niger'],
+        continent: 'Africa', tier: 1, lengthMi: 2600, countries: 'Guinea, Mali, Niger, Benin, Nigeria',
+        basin: 'Atlantic Ocean', source: 'Guinea Highlands (2,600 ft)', mouth: 'Gulf of Guinea (Niger Delta, 0 ft)', elevDrop: '2,600 ft drop',
+        flowsInto: null, tributaries: ['Benue River'],
+        topoNote: 'One of the weirdest routes on Earth: rises just 150 miles from the Atlantic, heads straight *inland* northeast toward the Sahara past Timbuktu, then makes a boomerang turn southeast through Nigeria to the Gulf of Guinea.',
+        coords: [[9.1,-10.7],[12.6,-8.0],[14.5,-4.2],[16.7,-3.0],[16.3,0.0],[13.5,2.1],[9.8,4.6],[7.8,6.8],[4.5,6.1]]
+      },
+      {
+        id: 'zambezi', name: 'Zambezi River', aliases: ['Zambezi'],
+        continent: 'Africa', tier: 1, lengthMi: 1599, countries: 'Zambia, Angola, Namibia, Botswana, Zimbabwe, Mozambique',
+        basin: 'Indian Ocean', source: 'NW Zambia (4,900 ft)', mouth: 'Indian Ocean, Mozambique (0 ft)', elevDrop: '4,900 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'Southern Africa’s greatest eastward river. Loops south across Barotseland, plunges a mile wide over Victoria Falls into zigzag basalt gorges, fills Lake Kariba, and empties into the Mozambique Channel.',
+        coords: [[-11.4,24.3],[-14.5,23.1],[-17.8,25.2],[-17.9,25.8],[-16.5,28.8],[-15.6,30.4],[-16.2,33.6],[-18.8,36.3]]
+      },
+      {
+        id: 'orange', name: 'Orange River', aliases: ['Orange', 'Gariep', 'Senqu'],
+        continent: 'Africa', tier: 1, lengthMi: 1367, countries: 'Lesotho, South Africa, Namibia',
+        basin: 'Atlantic Ocean', source: 'Drakensberg Mountains, Lesotho (10,800 ft)', mouth: 'Atlantic Ocean (0 ft)', elevDrop: '10,800 ft drop',
+        flowsInto: null, tributaries: ['Vaal River'],
+        topoNote: 'Rises high in Lesotho’s Drakensberg peaks near the Indian Ocean, then flows completely across the width of southern Africa through the arid Kalahari fringe and Augrabies Falls to the cold Atlantic.',
+        coords: [[-29.2,29.0],[-30.6,26.7],[-29.1,23.6],[-28.6,20.3],[-28.7,17.6],[-28.6,16.4]]
+      },
+      {
+        id: 'limpopo', name: 'Limpopo River', aliases: ['Limpopo'],
+        continent: 'Africa', tier: 2, lengthMi: 1090, countries: 'South Africa, Botswana, Zimbabwe, Mozambique',
+        basin: 'Indian Ocean', source: 'Marico/Crocodile confluence, South Africa (2,800 ft)', mouth: 'Indian Ocean, Mozambique (0 ft)', elevDrop: '2,800 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'Traces a great northward arc wrapping around the northern rim of South Africa—marking its borders with Botswana and Zimbabwe—before dropping southeast across Mozambique to the Indian Ocean.',
+        coords: [[-24.2,26.9],[-22.2,29.0],[-22.4,31.3],[-24.5,33.0],[-25.2,33.5]]
+      },
+      {
+        id: 'okavango', name: 'Okavango River', aliases: ['Okavango', 'Cubango'],
+        continent: 'Africa', tier: 2, lengthMi: 1000, countries: 'Angola, Namibia, Botswana',
+        basin: 'Inland / Endorheic', source: 'Bié Plateau, Angola (5,840 ft)', mouth: 'Okavango Delta, Kalahari Desert (3,100 ft)', elevDrop: '2,740 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'Never reaches the sea. Flows southeast off Angola’s highlands straight into Botswana’s bone-dry Kalahari Desert, where a tectonic fault fans it into the lush inland Okavango Delta.',
+        coords: [[-12.8,16.2],[-16.5,18.0],[-18.0,20.8],[-18.3,21.8],[-19.3,22.8]]
+      },
+      {
+        id: 'senegal', name: 'Senegal River', aliases: ['Senegal'],
+        continent: 'Africa', tier: 2, lengthMi: 675, countries: 'Mali, Mauritania, Senegal',
+        basin: 'Atlantic Ocean', source: 'Bafing/Bakoy confluence, Mali', mouth: 'Atlantic Ocean at Saint-Louis (0 ft)', elevDrop: '600 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'Forms the entire green river border separating the Sahara sands of Mauritania from Senegal as it arches northwest to the Atlantic.',
+        coords: [[13.8,-10.8],[14.9,-12.5],[16.1,-13.8],[16.6,-14.9],[16.0,-16.5]]
+      },
+      {
+        id: 'volta', name: 'Volta River', aliases: ['Volta', 'White Volta', 'Black Volta'],
+        continent: 'Africa', tier: 2, lengthMi: 930, countries: 'Burkina Faso, Ghana',
+        basin: 'Atlantic Ocean', source: 'Burkina Faso Highlands', mouth: 'Gulf of Guinea, Ghana (0 ft)', elevDrop: '950 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'Collects the White and Black Volta southward out of Burkina Faso into Ghana’s enormous Lake Volta (one of Earth’s largest reservoirs by surface area) before breaching the coastal hills.',
+        coords: [[12.5,-1.5],[10.5,-1.0],[8.5,-0.5],[6.3,0.1],[5.8,0.7]]
+      },
+
+      // ==================== ASIA & MIDDLE EAST ====================
+      {
+        id: 'yangtze', name: 'Yangtze River', aliases: ['Yangtze', 'Chang Jiang', 'Yangzi'],
+        continent: 'Asia', tier: 1, lengthMi: 3915, countries: 'China',
+        basin: 'Pacific Ocean', source: 'Tanggula Mountains, Tibetan Plateau (16,542 ft)', mouth: 'East China Sea at Shanghai (0 ft)', elevDrop: '16,542 ft drop',
+        flowsInto: null, tributaries: ['Min River', 'Jialing River', 'Han River'],
+        topoNote: 'Asia’s longest river and Earth’s third-longest. Plunges off the Tibetan Plateau through the deep parallel gorges of Yunnan, cuts the iconic Three Gorges through central China, and reaches the sea at Shanghai.',
+        coords: [[33.4,91.2],[30.5,99.0],[27.0,100.0],[28.8,104.6],[29.6,106.6],[30.7,111.3],[30.6,114.3],[32.1,118.8],[31.4,121.9]]
+      },
+      {
+        id: 'yellow', name: 'Yellow River', aliases: ['Yellow', 'Huang He', 'Huanghe'],
+        continent: 'Asia', tier: 1, lengthMi: 3395, countries: 'China',
+        basin: 'Pacific Ocean', source: 'Bayan Har Mountains, Tibetan Plateau (15,000 ft)', mouth: 'Bohai Sea / Pacific (0 ft)', elevDrop: '15,000 ft drop',
+        flowsInto: null, tributaries: ['Wei River'],
+        topoNote: 'China’s "Mother River." Traces a massive rectangular northward loop ("Ordos Loop") around the Loess Plateau—picking up the golden silt that gives it its color—before crossing the North China Plain.',
+        coords: [[34.9,96.0],[36.1,103.8],[38.5,106.3],[40.6,109.8],[37.0,110.4],[34.6,110.3],[34.9,113.7],[36.7,117.0],[37.8,119.2]]
+      },
+      {
+        id: 'mekong', name: 'Mekong River', aliases: ['Mekong', 'Lancang'],
+        continent: 'Asia', tier: 1, lengthMi: 3050, countries: 'China, Myanmar, Laos, Thailand, Cambodia, Vietnam',
+        basin: 'Pacific Ocean', source: 'Tibetan Plateau, China (17,139 ft)', mouth: 'South China Sea, Vietnam (0 ft)', elevDrop: '17,139 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'Runs shoulder-to-shoulder with the Yangtze and Salween off Tibet through razor-sharp Yunnan canyons, defines the Laos–Thailand border, reverses Cambodia’s Tonlé Sap seasonally, and fans into Vietnam’s lush delta.',
+        coords: [[33.7,94.7],[28.0,98.9],[21.5,100.5],[19.9,102.1],[18.0,102.6],[15.1,105.8],[11.6,104.9],[9.8,106.6]]
+      },
+      {
+        id: 'ganges', name: 'Ganges River', aliases: ['Ganges', 'Ganga', 'Padma'],
+        continent: 'Asia', tier: 1, lengthMi: 1569, countries: 'India, Bangladesh',
+        basin: 'Indian Ocean', source: 'Gangotri Glacier, Himalayas (12,770 ft)', mouth: 'Bay of Bengal / Indian Ocean (0 ft)', elevDrop: '12,770 ft drop',
+        flowsInto: null, tributaries: ['Yamuna River', 'Ghaghara River'],
+        topoNote: 'Bursts out of the western Himalayas at Rishikesh and sweeps southeast across the densely populated Indo-Gangetic Plain to merge with the Brahmaputra in Earth’s largest delta (Sundarbans).',
+        coords: [[30.9,79.0],[29.9,78.2],[26.5,80.3],[25.4,81.9],[25.3,83.0],[25.6,85.1],[24.8,88.0],[23.5,90.4],[22.2,90.7]]
+      },
+      {
+        id: 'brahmaputra', name: 'Brahmaputra River', aliases: ['Brahmaputra', 'Yarlung Tsangpo', 'Jamuna'],
+        continent: 'Asia', tier: 1, lengthMi: 2466, countries: 'China (Tibet), India, Bangladesh',
+        basin: 'Indian Ocean', source: 'Angsi Glacier, Tibet (17,100 ft)', mouth: 'Ganges–Brahmaputra Delta / Bay of Bengal (0 ft)', elevDrop: '17,100 ft drop',
+        flowsInto: 'Ganges River', tributaries: [],
+        topoNote: 'One of geology’s wildest routes: flows 1,000 miles *east* at 12,000+ feet behind the Himalayas as the Yarlung Tsangpo, then executes a violent 180° hairpin bend through the world’s deepest canyon into Assam and Bangladesh.',
+        coords: [[30.3,82.0],[29.3,88.9],[29.3,94.0],[29.8,95.1],[27.7,95.3],[26.2,91.7],[25.6,89.8],[23.8,89.8]]
+      },
+      {
+        id: 'indus', name: 'Indus River', aliases: ['Indus'],
+        continent: 'Asia', tier: 1, lengthMi: 1976, countries: 'China (Tibet), India, Pakistan',
+        basin: 'Indian Ocean', source: 'Near Mount Kailash, Tibet (17,000 ft)', mouth: 'Arabian Sea near Karachi (0 ft)', elevDrop: '17,000 ft drop',
+        flowsInto: null, tributaries: ['Sutlej River', 'Chenab River'],
+        topoNote: 'Born right beside the Brahmaputra in Tibet but goes the opposite way—northwest through Ladakh and between the Karakoram and Himalayas past Nanga Parbat, then due south across arid Pakistan to the Arabian Sea.',
+        coords: [[31.2,81.3],[34.1,77.6],[35.6,74.6],[34.0,72.7],[31.8,70.9],[28.9,70.5],[27.7,68.9],[24.0,67.4]]
+      },
+      {
+        id: 'irrawaddy', name: 'Irrawaddy River', aliases: ['Irrawaddy', 'Ayeyarwady'],
+        continent: 'Asia', tier: 2, lengthMi: 1422, countries: 'Myanmar',
+        basin: 'Indian Ocean', source: 'Kachin Himalayas, Myanmar', mouth: 'Andaman Sea / Indian Ocean (0 ft)', elevDrop: '10,000+ ft drop',
+        flowsInto: null, tributaries: ['Chindwin River'],
+        topoNote: 'Myanmar’s central artery. Runs almost straight south down a structural valley past Mandalay and the ancient temples of Bagan into a huge coastal rice delta.',
+        coords: [[25.7,97.5],[24.2,96.8],[22.0,96.0],[21.2,94.9],[18.8,95.2],[16.0,95.3]]
+      },
+      {
+        id: 'salween', name: 'Salween River', aliases: ['Salween', 'Nu', 'Nujiang'],
+        continent: 'Asia', tier: 2, lengthMi: 2044, countries: 'China, Myanmar, Thailand',
+        basin: 'Indian Ocean', source: 'Tibetan Plateau, China (17,900 ft)', mouth: 'Andaman Sea at Mawlamyine (0 ft)', elevDrop: '17,900 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'One of the longest undammed rivers in Asia, slicing straight south through a razor-narrow trench parallel to the Mekong across Tibet, Yunnan, and eastern Myanmar.',
+        coords: [[32.0,92.5],[28.5,98.6],[25.0,98.8],[21.5,98.5],[18.0,97.7],[16.5,97.6]]
+      },
+      {
+        id: 'tigris', name: 'Tigris River', aliases: ['Tigris'],
+        continent: 'Asia', tier: 1, lengthMi: 1150, countries: 'Turkey, Syria, Iraq',
+        basin: 'Indian Ocean', source: 'Taurus Mountains, Turkey (3,770 ft)', mouth: 'Shatt al-Arab / Persian Gulf (0 ft)', elevDrop: '3,770 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'Eastern twin of historic Mesopotamia. Plunges faster and straighter than the Euphrates off Turkey’s Taurus Mountains past Mosul and Baghdad before uniting with the Euphrates into the Persian Gulf.',
+        coords: [[38.4,39.8],[37.9,40.2],[36.3,43.1],[34.2,43.9],[33.3,44.4],[32.5,45.8],[31.0,47.4],[30.0,48.5]]
+      },
+      {
+        id: 'euphrates', name: 'Euphrates River', aliases: ['Euphrates'],
+        continent: 'Asia', tier: 1, lengthMi: 1740, countries: 'Turkey, Syria, Iraq',
+        basin: 'Indian Ocean', source: 'Armenian Highlands, Turkey (10,800 ft)', mouth: 'Shatt al-Arab / Persian Gulf (0 ft)', elevDrop: '10,800 ft drop',
+        flowsInto: 'Tigris River', tributaries: [],
+        topoNote: 'Western Asia’s longest river. Sweeps southwest out of eastern Turkey across the Syrian desert steppe before bending southeast across Iraq past ancient Babylon to join the Tigris.',
+        coords: [[39.5,40.0],[38.0,38.8],[36.0,38.5],[35.3,40.1],[34.2,42.3],[32.5,44.4],[31.0,46.2],[31.0,47.4]]
+      },
+      {
+        id: 'ob', name: 'Ob River', aliases: ['Ob', 'Irtysh'],
+        continent: 'Asia', tier: 1, lengthMi: 3360, countries: 'Russia, Kazakhstan, China',
+        basin: 'Arctic Ocean', source: 'Altai Mountains (via Irtysh/Katun)', mouth: 'Kara Sea / Arctic Ocean (0 ft)', elevDrop: '3,000+ ft drop',
+        flowsInto: null, tributaries: ['Irtysh River'],
+        topoNote: 'Together with the Irtysh, forms one of Earth’s longest river systems. Meanders north across the vast, marshy West Siberian Plain into the 500-mile-long Gulf of Ob in the Arctic.',
+        coords: [[52.4,85.0],[55.0,82.9],[58.5,82.5],[61.2,73.4],[61.0,69.0],[66.5,66.6]]
+      },
+      {
+        id: 'yenisei', name: 'Yenisei River', aliases: ['Yenisei', 'Yenisey', 'Angara'],
+        continent: 'Asia', tier: 1, lengthMi: 3440, countries: 'Mongolia, Russia',
+        basin: 'Arctic Ocean', source: 'Sayan Mountains / Lake Baikal (via Angara)', mouth: 'Kara Sea / Arctic Ocean (0 ft)', elevDrop: '5,000+ ft drop',
+        flowsInto: null, tributaries: ['Angara River', 'Lower Tunguska'],
+        topoNote: 'Largest river system flowing into the Arctic Ocean. Traces the sharp geologic seam separating the flat West Siberian Plain from the rugged Central Siberian Plateau.',
+        coords: [[51.7,94.4],[56.0,92.9],[58.2,92.5],[61.6,90.0],[65.8,88.0],[69.4,86.2],[71.8,82.7]]
+      },
+      {
+        id: 'lena', name: 'Lena River', aliases: ['Lena'],
+        continent: 'Asia', tier: 1, lengthMi: 2668, countries: 'Russia',
+        basin: 'Arctic Ocean', source: 'Baikal Mountains, Siberia (5,380 ft)', mouth: 'Laptev Sea / Arctic Ocean (0 ft)', elevDrop: '5,380 ft drop',
+        flowsInto: null, tributaries: ['Aldan River', 'Vilyuy River'],
+        topoNote: 'Born just miles west of Lake Baikal, sweeps northeast past the towering limestone Lena Pillars and Yakutsk, then turns north along the Verkhoyansk Range to build a massive frozen Arctic tundra delta.',
+        coords: [[54.0,108.0],[57.8,108.1],[60.7,114.9],[62.0,129.7],[64.0,127.0],[68.0,123.5],[72.4,126.7]]
+      },
+      {
+        id: 'amur', name: 'Amur River', aliases: ['Amur', 'Heilong Jiang'],
+        continent: 'Asia', tier: 1, lengthMi: 2763, countries: 'Mongolia, Russia, China',
+        basin: 'Pacific Ocean', source: 'Onon/Shilka & Argun, Mongolia/NE China', mouth: 'Strait of Tartary / Sea of Okhotsk (0 ft)', elevDrop: '3,500 ft drop',
+        flowsInto: null, tributaries: ['Songhua River', 'Ussuri River'],
+        topoNote: 'Forms over 1,000 miles of the dramatic curving border between Russia’s Far East and northeastern China before turning north past Khabarovsk into the Pacific’s Sea of Okhotsk.',
+        coords: [[53.3,121.5],[50.3,127.5],[47.7,132.5],[48.5,135.1],[50.6,137.0],[53.1,140.7]]
+      },
+      {
+        id: 'amu-darya', name: 'Amu Darya', aliases: ['Amu Darya', 'Amudarya', 'Oxus'],
+        continent: 'Asia', tier: 2, lengthMi: 1580, countries: 'Tajikistan, Afghanistan, Turkmenistan, Uzbekistan',
+        basin: 'Inland / Endorheic', source: 'Pamir Mountains (16,100 ft)', mouth: 'Aral Sea Basin, Uzbekistan (100 ft)', elevDrop: '16,000 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'Ancient Oxus of the Silk Road. Plunges off the icy Pamirs and cuts northwest straight across the Kyzylkum and Karakum deserts toward the shrinking Aral Sea basin.',
+        coords: [[37.1,72.7],[37.2,68.3],[37.9,65.2],[40.0,62.8],[41.5,60.6],[43.0,59.0]]
+      },
+      {
+        id: 'syr-darya', name: 'Syr Darya', aliases: ['Syr Darya', 'Syrdarya'],
+        continent: 'Asia', tier: 2, lengthMi: 1374, countries: 'Kyrgyzstan, Uzbekistan, Tajikistan, Kazakhstan',
+        basin: 'Inland / Endorheic', source: 'Tian Shan Mountains (via Naryn)', mouth: 'North Aral Sea, Kazakhstan (138 ft)', elevDrop: '12,000 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'Northern twin of Central Asia’s inland rivers. Exits the fertile Fergana Valley and runs northwest across the Kazakh steppe to nourish the recovering North Aral Sea.',
+        coords: [[41.0,72.0],[40.3,69.6],[41.2,68.3],[44.8,65.5],[46.1,61.0]]
+      },
+      {
+        id: 'tarim', name: 'Tarim River', aliases: ['Tarim'],
+        continent: 'Asia', tier: 2, lengthMi: 1360, countries: 'China (Xinjiang)',
+        basin: 'Inland / Endorheic', source: 'Karakoram & Tian Shan meltwater', mouth: 'Taklamakan Desert / Lop Nur basin (2,600 ft)', elevDrop: '9,000 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'China’s longest inland river—skirting the entire northern rim of the hyper-arid Taklamakan Desert along the old Silk Road oases before vanishing into desert sands.',
+        coords: [[40.5,80.8],[41.2,84.2],[41.0,86.9],[39.5,88.4]]
+      },
+
+      // ==================== OCEANIA & AUSTRALIA ====================
+      {
+        id: 'murray', name: 'Murray River', aliases: ['Murray'],
+        continent: 'Oceania', tier: 1, lengthMi: 1558, countries: 'Australia',
+        basin: 'Indian Ocean', source: 'Snowy Mountains (Australian Alps, 4,700 ft)', mouth: 'Southern / Indian Ocean, SA (0 ft)', elevDrop: '4,700 ft drop',
+        flowsInto: null, tributaries: ['Darling River', 'Murrumbidgee River'],
+        topoNote: 'Australia’s longest river. Drops off the Snowy Mountains near Mount Kosciuszko and winds lazily west across the dry inland plains (forming the NSW–Victoria border) before turning south to Lake Alexandrina.',
+        coords: [[-36.8,148.2],[-36.1,146.9],[-35.5,144.9],[-34.2,142.2],[-34.1,141.9],[-34.2,139.6],[-35.5,138.9]]
+      },
+      {
+        id: 'darling', name: 'Darling River', aliases: ['Darling', 'Barwon'],
+        continent: 'Oceania', tier: 1, lengthMi: 915, countries: 'Australia',
+        basin: 'Indian Ocean', source: 'Great Dividing Range, QLD/NSW', mouth: 'Murray River at Wentworth, NSW (110 ft)', elevDrop: '1,200 ft drop',
+        flowsInto: 'Murray River', tributaries: [],
+        topoNote: 'Australia’s iconic Outback river, meandering southwest across semi-arid New South Wales to join the Murray—creating the continent’s dominant Murray–Darling agricultural basin.',
+        coords: [[-30.0,146.0],[-30.5,145.2],[-31.6,143.4],[-32.4,142.4],[-34.1,141.9]]
+      },
+      {
+        id: 'murrumbidgee', name: 'Murrumbidgee River', aliases: ['Murrumbidgee'],
+        continent: 'Oceania', tier: 2, lengthMi: 923, countries: 'Australia',
+        basin: 'Indian Ocean', source: 'Snowy Mountains, NSW (5,120 ft)', mouth: 'Murray River, NSW (210 ft)', elevDrop: '4,910 ft drop',
+        flowsInto: 'Murray River', tributaries: [],
+        topoNote: 'Loops north past Canberra off the Snowy Mountains before bending west across the fertile Riverina plains into the Murray.',
+        coords: [[-35.8,148.6],[-35.3,149.0],[-35.1,147.4],[-34.5,146.0],[-34.5,144.8],[-34.7,143.2]]
+      },
+      {
+        id: 'sepik', name: 'Sepik River', aliases: ['Sepik'],
+        continent: 'Oceania', tier: 2, lengthMi: 712, countries: 'Papua New Guinea, Indonesia',
+        basin: 'Pacific Ocean', source: 'Victor Emanuel Range, PNG (7,200 ft)', mouth: 'Bismarck Sea / Pacific (0 ft)', elevDrop: '7,200 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'New Guinea’s longest river—a wild, undammed, violently meandering rainforest corridor winding east out of the central highlands straight into the Bismarck Sea.',
+        coords: [[-5.0,141.6],[-4.2,141.1],[-4.1,142.5],[-4.2,143.6],[-3.9,144.5]]
+      },
+      {
+        id: 'waikato', name: 'Waikato River', aliases: ['Waikato'],
+        continent: 'Oceania', tier: 2, lengthMi: 264, countries: 'New Zealand',
+        basin: 'Pacific Ocean', source: 'Mount Ruapehu / Lake Taupō (1,170 ft)', mouth: 'Tasman Sea, North Island (0 ft)', elevDrop: '1,170 ft drop',
+        flowsInto: null, tributaries: [],
+        topoNote: 'New Zealand’s longest river. Spills north out of volcanic Lake Taupō over Huka Falls and winds northwest past Hamilton through green dairy valleys to the Tasman Sea.',
+        coords: [[-38.7,176.1],[-38.1,175.7],[-37.8,175.3],[-37.4,175.0],[-37.4,174.7]]
+      }
+    ];
+
+    // Regional / Continent Drill Definitions
+    const DRILL_REGIONS = [
+      {
+        id: 'world-icons',
+        name: 'World Icons (Top 24)',
+        desc: 'Earth’s 24 legendary backbone rivers across every continent',
+        bounds: [[-38, -135], [68, 152]],
+        riverIds: ['amazon','parana','orinoco','mississippi','missouri','mackenzie','yukon','st-lawrence','columbia','colorado','volga','danube','rhine','dnieper','nile','congo','niger','zambezi','yangtze','yellow','mekong','ganges','indus','murray']
+      },
+      {
+        id: 'americas',
+        name: 'Americas (North & South)',
+        desc: 'Amazon & Paraná systems plus North America’s great corridors',
+        bounds: [[-36, -155], [68, -42]],
+        riverIds: ['amazon','madeira','rio-negro','parana','paraguay','orinoco','sao-francisco','magdalena','mississippi','missouri','ohio','arkansas','st-lawrence','mackenzie','yukon','columbia','colorado','rio-grande']
+      },
+      {
+        id: 'europe',
+        name: 'Europe',
+        desc: 'Alpine arteries, Russian Plain giants & Atlantic estuaries',
+        bounds: [[36, -10], [60, 56]],
+        riverIds: ['volga','danube','rhine','dnieper','don','ural','elbe','rhone','seine','loire','vistula','po','tagus','thames']
+      },
+      {
+        id: 'africa',
+        name: 'Africa',
+        desc: 'Nile & Rift valleys, Congo horseshoe, Niger boomerang & southern basins',
+        bounds: [[-34, -18], [33, 44]],
+        riverIds: ['nile','blue-nile','congo','ubangi','niger','zambezi','orange','limpopo','okavango','senegal','volta']
+      },
+      {
+        id: 'asia',
+        name: 'Asia & Middle East',
+        desc: 'Tibetan Water Tower giants, Siberian Arctic trunks & Mesopotamia',
+        bounds: [[8, 36], [72, 142]],
+        riverIds: ['yangtze','yellow','mekong','ganges','brahmaputra','indus','irrawaddy','salween','tigris','euphrates','ob','yenisei','lena','amur','amu-darya','syr-darya','tarim']
+      },
+      {
+        id: 'oceania',
+        name: 'Oceania & Australia',
+        desc: 'Murray–Darling Outback basin, New Guinea & New Zealand',
+        bounds: [[-42, 134], [-2, 178]],
+        riverIds: ['murray','darling','murrumbidgee','sepik','waikato']
+      }
+    ];
+
+    // Quick Continent Jump Views
+    const CONTINENT_VIEWS = {
+      world: { center: [20, 12], zoom: 2 },
+      na: { center: [44, -102], zoom: 3 },
+      sa: { center: [-15, -60], zoom: 3 },
+      eu: { center: [49, 16], zoom: 4 },
+      af: { center: [2, 20], zoom: 3 },
+      as: { center: [36, 95], zoom: 3 },
+      oc: { center: [-25, 145], zoom: 4 }
+    };
+
+    // Major Global Drainage Divides (Dashed Crimson Lines)
+    const GLOBAL_DIVIDES = [
+      {
+        name: 'Americas Divide',
+        labelAt: [42.0, -108.0],
+        coords: [[64.0,-140.0],[57.0,-127.0],[52.0,-117.5],[49.0,-114.1],[44.5,-111.5],[40.3,-105.8],[37.6,-107.2],[31.3,-108.9],[25.0,-106.5],[19.0,-99.0],[14.0,-89.0],[8.5,-80.0]]
+      },
+      {
+        name: 'Andes Divide',
+        labelAt: [-20.0, -68.5],
+        coords: [[8.5,-78.0],[4.0,-76.0],[-2.0,-78.5],[-10.0,-77.0],[-16.0,-71.5],[-22.0,-67.5],[-33.0,-70.0],[-45.0,-72.0],[-52.0,-73.0]]
+      },
+      {
+        name: 'Himalayan Divide',
+        labelAt: [31.5, 84.0],
+        coords: [[36.0,73.0],[34.5,77.5],[31.0,81.5],[29.5,87.0],[29.0,93.0],[31.5,98.0],[34.5,95.0]]
+      }
+    ];
+
+    const MOUNTAIN_RANGES = [
+      { name: 'ROCKY MOUNTAINS', lat: 46.5, lng: -112.5 },
+      { name: 'ANDES', lat: -18.0, lng: -69.5 },
+      { name: 'APPALACHIANS', lat: 37.8, lng: -80.2 },
+      { name: 'ALPS', lat: 46.5, lng: 10.0 },
+      { name: 'CARPATHIANS', lat: 47.0, lng: 24.5 },
+      { name: 'URAL MOUNTAINS', lat: 60.5, lng: 59.5 },
+      { name: 'CAUCASUS', lat: 42.7, lng: 44.5 },
+      { name: 'ATLAS MOUNTAINS', lat: 32.0, lng: -5.5 },
+      { name: 'ETHIOPIAN HIGHLANDS', lat: 9.8, lng: 38.5 },
+      { name: 'DRAKENSBERG', lat: -29.5, lng: 29.3 },
+      { name: 'ZAGROS', lat: 33.0, lng: 48.0 },
+      { name: 'HIMALAYAS', lat: 28.5, lng: 85.0 },
+      { name: 'TIBETAN PLATEAU', lat: 33.0, lng: 88.5 },
+      { name: 'TIAN SHAN', lat: 42.3, lng: 79.0 },
+      { name: 'ALTAI MOUNTAINS', lat: 49.0, lng: 89.0 },
+      { name: 'GREAT DIVIDING RANGE', lat: -30.5, lng: 151.0 }
+    ];
+
+    // =========================================================================
+    // 2. STATE & ISOLATED STORAGE (Separate from RiverAtlas US)
+    // =========================================================================
+    const STORAGE_STUDIED = 'riveratlas_world_studied_v1';
+    const STORAGE_BESTS = 'riveratlas_world_bests_v1';
+
+    const state = {
+      basemap: 'esriTopo',
+      densityMode: 'auto', // auto | major | continental | all
+      labelsOn: true,
+      showTerrain: true,
+      watershedColors: false,
+      showCountries: true,
+      selectedRiverId: null,
+      studied: new Set(JSON.parse(localStorage.getItem(STORAGE_STUDIED) || '[]')),
+      drillBests: JSON.parse(localStorage.getItem(STORAGE_BESTS) || '{}'),
+      ne50mLoaded: false,
+      ne10mLoaded: false,
+      neLoading: true,
+      drill: {
+        active: false,
+        region: null,
+        queue: [],
+        index: 0,
+        firstTryHits: 0,
+        attemptsOnCurrent: 0,
+        streak: 0,
+        bestStreak: 0,
+        missedIds: new Set(),
+        completedIds: new Set(),
+        prevLabelsOn: true
+      }
+    };
+
+    const riversById = new Map();
+    const curatedIndex = new Map(); // normalized alias -> array of curated river ids
+
+    function normName(n) {
+      return (n || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\b(river|rio|río|fleuve|fluss|reka|jiang|he)\b/g, '')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function computeLineLengthMiles(segments) {
+      const R = 3958.8;
+      let total = 0;
+      for (const seg of segments) {
+        for (let i = 1; i < seg.length; i++) {
+          const [lat1, lon1] = seg[i - 1];
+          const [lat2, lon2] = seg[i];
+          const dLat = (lat2 - lat1) * Math.PI / 180;
+          const dLon = (lon2 - lon1) * Math.PI / 180;
+          const a = Math.sin(dLat / 2) ** 2 +
+            Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+          total += 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+      }
+      return Math.round(total);
+    }
+
+    function computeBounds(segments) {
+      let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+      for (const seg of segments) {
+        for (const [lat, lng] of seg) {
+          if (lat < minLat) minLat = lat;
+          if (lat > maxLat) maxLat = lat;
+          if (lng < minLng) minLng = lng;
+          if (lng > maxLng) maxLng = lng;
+        }
+      }
+      return L.latLngBounds([[minLat, minLng], [maxLat, maxLng]]);
+    }
+
+    function inferContinent(lat, lng) {
+      if (lng < -30) return lat >= 12 ? 'North America' : 'South America';
+      if (lng >= -30 && lng <= 62 && lat >= 35.5) return 'Europe';
+      if (lng >= -25 && lng <= 55 && lat < 35.5 && lat > -36) return 'Africa';
+      if (lng > 112 && lat < 0) return 'Oceania';
+      return 'Asia';
+    }
+
+    function inferOceanBasin(lat, lng) {
+      // North America
+      if (lng < -30 && lat >= 12) {
+        if (lat > 58 && lng > -140) return 'Arctic Ocean';
+        if (lng < -114) return 'Pacific Ocean';
+        return 'Atlantic Ocean';
+      }
+      // South America
+      if (lng < -30 && lat < 12) {
+        if (lng < -71 && lat < 0) return 'Pacific Ocean';
+        return 'Atlantic Ocean';
+      }
+      // Europe
+      if (lng >= -30 && lng <= 62 && lat >= 35.5) {
+        if (lng >= 36 && lng <= 60 && lat >= 45 && lat <= 60) return 'Inland / Endorheic'; // Volga/Ural -> Caspian
+        if (lat < 48.5 && lng > 3 && lng < 42) return 'Mediterranean / Black Sea';
+        if (lat > 62 && lng > 25) return 'Arctic Ocean';
+        return 'Atlantic Ocean';
+      }
+      // Africa
+      if (lng >= -25 && lng <= 55 && lat < 35.5) {
+        if (lat > 12 && lng > 25 && lng < 42) return 'Mediterranean / Black Sea'; // Nile
+        if ((lat > 8 && lat < 18 && lng > 10 && lng < 24) || (lat < -15 && lat > -23 && lng > 16 && lng < 25)) return 'Inland / Endorheic'; // Chad / Okavango
+        if (lng > 24 && lat < 5) return 'Indian Ocean';
+        return 'Atlantic Ocean';
+      }
+      // Asia
+      if (lat > 52 && lng >= 58 && lng <= 145) return 'Arctic Ocean';
+      if (lat >= 34 && lat <= 48 && lng >= 50 && lng <= 92) return 'Inland / Endorheic'; // Aral / Tarim
+      if (lat < 36 && lng >= 36 && lng <= 98) return 'Indian Ocean';
+      // Oceania
+      if (lng > 112 && lat < 0) {
+        return (lng < 149 && lat < -11) ? 'Indian Ocean' : 'Pacific Ocean';
+      }
+      return 'Pacific Ocean';
+    }
+
+    function registerCuratedAlias(alias, id) {
+      const k = normName(alias);
+      if (!k) return;
+      if (!curatedIndex.has(k)) curatedIndex.set(k, []);
+      if (!curatedIndex.get(k).includes(id)) curatedIndex.get(k).push(id);
+    }
+
+    // Seed curated core rivers for instant render
+    for (const r of CURATED_RIVERS) {
+      const b = computeBounds([r.coords]);
+      const obj = {
+        ...r,
+        segments: [r.coords],
+        curated: true,
+        sourceType: 'curated',
+        bounds: b,
+        curatedBounds: b
+      };
+      riversById.set(r.id, obj);
+      registerCuratedAlias(r.name, r.id);
+      if (r.aliases) r.aliases.forEach(a => registerCuratedAlias(a, r.id));
+    }
+
+    function findMatchingCuratedId(rawName, bounds) {
+      const nk = normName(rawName);
+      const candidates = curatedIndex.get(nk);
+      if (!candidates || !candidates.length) return null;
+      const c = bounds.getCenter();
+      for (const id of candidates) {
+        const cur = riversById.get(id);
+        // Require geographic proximity so same-named rivers on different continents never merge
+        const padded = cur.curatedBounds.pad(0.65);
+        if (padded.contains(c) || padded.intersects(bounds)) {
+          return id;
+        }
+      }
+      return null;
+    }
+
+    // =========================================================================
+    // 3. INITIALIZE LEAFLET MAP & GLOBAL BASEMAPS
+    // =========================================================================
+    const isMobile = window.innerWidth < 640;
+    const map = L.map('map', {
+      center: [22, 12],
+      zoom: isMobile ? 2 : 3,
+      minZoom: 2,
+      maxZoom: 13,
+      zoomControl: false,
+      worldCopyJump: true,
+      maxBounds: [[-75, -210], [84, 210]],
+      maxBoundsViscosity: 0.7,
+      tapTolerance: 18
+    });
+
+    map.createPane('countriesPane').style.zIndex = 350;
+    map.createPane('terrainPane').style.zIndex = 380;
+    map.createPane('riversPane').style.zIndex = 420;
+    map.createPane('highlightPane').style.zIndex = 480;
+    map.createPane('labelsPane').style.zIndex = 550;
+    map.createPane('pinsPane').style.zIndex = 600;
+
+    const BASEMAPS = {
+      esriTopo: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Esri, USGS, NOAA', maxZoom: 17
+      }),
+      hillshade: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Esri Shaded Relief', maxZoom: 13
+      }),
+      openTopo: L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+        attribution: 'OpenTopoMap (CC-BY-SA)', maxZoom: 16
+      }),
+      satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Esri World Imagery', maxZoom: 17
+      }),
+      darkAtlas: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; OpenStreetMap &copy; CARTO', maxZoom: 18
+      })
+    };
+
+    let activeBasemapLayer = BASEMAPS.esriTopo.addTo(map);
+
+    const countriesLayerGroup = L.layerGroup().addTo(map);
+    const terrainLayerGroup = L.layerGroup().addTo(map);
+    const riversLayerGroup = L.layerGroup().addTo(map);
+    const highlightLayerGroup = L.layerGroup().addTo(map);
+    const labelsLayerGroup = L.layerGroup().addTo(map);
+    const pinsLayerGroup = L.layerGroup().addTo(map);
+
+    // =========================================================================
+    // 4. GLOBAL MOUNTAIN RANGES, DIVIDES & COUNTRY BORDERS
+    // =========================================================================
+    function buildTerrainOverlay() {
+      terrainLayerGroup.clearLayers();
+      for (const div of GLOBAL_DIVIDES) {
+        L.polyline(div.coords, {
+          pane: 'terrainPane',
+          color: '#dc2626',
+          weight: 2,
+          opacity: 0.65,
+          dashArray: '6, 6',
+          interactive: false
+        }).addTo(terrainLayerGroup);
+
+        L.marker(div.labelAt, {
+          pane: 'terrainPane',
+          interactive: false,
+          icon: L.divIcon({
+            className: '',
+            html: `<div class="divide-label">${div.name}</div>`,
+            iconSize: [0, 0]
+          })
+        }).addTo(terrainLayerGroup);
+      }
+
+      for (const m of MOUNTAIN_RANGES) {
+        L.marker([m.lat, m.lng], {
+          pane: 'terrainPane',
+          interactive: false,
+          icon: L.divIcon({
+            className: '',
+            html: `<div class="terrain-label">${m.name}</div>`,
+            iconSize: [0, 0]
+          })
+        }).addTo(terrainLayerGroup);
+      }
+    }
+    buildTerrainOverlay();
+
+    async function loadCountryBorders() {
+      const urls = [
+        'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/ne_110m_admin_0_countries.geojson',
+        'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson'
+      ];
+      for (const u of urls) {
+        try {
+          const res = await fetch(u);
+          if (!res.ok) continue;
+          const gj = await res.json();
+          L.geoJSON(gj, {
+            pane: 'countriesPane',
+            interactive: false,
+            style: {
+              color: '#475569',
+              weight: 0.9,
+              opacity: 0.48,
+              fillOpacity: 0,
+              dashArray: '2, 2'
+            }
+          }).addTo(countriesLayerGroup);
+          return;
+        } catch (_) {}
+      }
+    }
+    loadCountryBorders();
+
+    // =========================================================================
+    // 5. TWO-STAGE GLOBAL NATURAL EARTH LOADER (50m Fast -> 10m ~400+ Rivers)
+    // =========================================================================
+    function extractSegmentsFromGeoJSON(geom) {
+      const segs = [];
+      if (!geom) return segs;
+      if (geom.type === 'LineString') {
+        segs.push(geom.coordinates.map(([lng, lat]) => [lat, lng]));
+      } else if (geom.type === 'MultiLineString') {
+        for (const line of geom.coordinates) {
+          segs.push(line.map(([lng, lat]) => [lat, lng]));
+        }
+      }
+      return segs;
+    }
+
+    function setTierPill(text, loading = false, dotColor = 'bg-emerald-400') {
+      document.getElementById('zoomTierText').textContent = text;
+      const spinner = document.getElementById('tierSpinner');
+      const dot = document.getElementById('tierDot');
+      if (loading) {
+        spinner.classList.remove('hidden');
+        dot.classList.add('hidden');
+      } else {
+        spinner.classList.add('hidden');
+        dot.classList.remove('hidden');
+        dot.className = `w-2 h-2 rounded-full shrink-0 ${dotColor}`;
+      }
+    }
+
+    async function loadGlobalNaturalEarth(urls, isFull10m) {
+      for (const url of urls) {
+        try {
+          const res = await fetch(url);
+          if (!res.ok) continue;
+          const gj = await res.json();
+          const grouped = new Map();
+
+          for (const feat of (gj.features || [])) {
+            const p = feat.properties || {};
+            const rawName = (p.name_en || p.name || '').trim();
+            if (!rawName || p.featurecla === 'Lake Centerline') continue;
+            const segs = extractSegmentsFromGeoJSON(feat.geometry);
+            if (!segs.length) continue;
+
+            const nKey = normName(rawName);
+            if (!nKey) continue;
+
+            const b = computeBounds(segs);
+            const c = b.getCenter();
+            const cont = inferContinent(c.lat, c.lng);
+            // Bucket by normalized name + continent so e.g. Red River (Vietnam) & Red River (USA) stay separate
+            const groupKey = `${nKey}__${cont}`;
+
+            if (!grouped.has(groupKey)) {
+              grouped.set(groupKey, {
+                name: rawName,
+                continent: cont,
+                scalerank: Number(p.scalerank || (isFull10m ? 7 : 4)),
+                segments: []
+              });
+            }
+            const g = grouped.get(groupKey);
+            g.segments.push(...segs);
+            if (p.scalerank && Number(p.scalerank) < g.scalerank) {
+              g.scalerank = Number(p.scalerank);
+            }
+          }
+
+          for (const [groupKey, item] of grouped.entries()) {
+            const b = computeBounds(item.segments);
+            const c = b.getCenter();
+            const matchedCuratedId = findMatchingCuratedId(item.name, b);
+
+            if (matchedCuratedId && riversById.has(matchedCuratedId)) {
+              const existing = riversById.get(matchedCuratedId);
+              // Upgrade curated river to Natural Earth 50m then 10m geometry
+              if (isFull10m || !existing.ne10mUpgraded) {
+                existing.segments = item.segments;
+                existing.bounds = b;
+                if (isFull10m) existing.ne10mUpgraded = true;
+              }
+            } else {
+              const safeId = `ne-${groupKey.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
+              const len = computeLineLengthMiles(item.segments);
+              // Tier mapping: Tier 1 = iconic/major, Tier 2 = continental (~200), Tier 3 = full ~400+ world rivers
+              const tier = (item.scalerank <= 3 && len >= 600) ? 1 : (item.scalerank <= 5 || len >= 380 ? 2 : 3);
+              const existing = riversById.get(safeId);
+
+              if (existing) {
+                if (isFull10m) {
+                  existing.segments = item.segments;
+                  existing.bounds = b;
+                  existing.lengthMi = Math.max(existing.lengthMi, len);
+                  existing.scalerank = Math.min(existing.scalerank || 9, item.scalerank);
+                  existing.tier = Math.min(existing.tier, tier);
+                  existing.sourceType = 'ne-10m';
+                }
+              } else {
+                const displayName = /\b(river|rio|río|darya|fork|creek|canal)\b/i.test(item.name) ? item.name : `${item.name} River`;
+                const basin = inferOceanBasin(c.lat, c.lng);
+                riversById.set(safeId, {
+                  id: safeId,
+                  name: displayName,
+                  continent: item.continent,
+                  tier,
+                  scalerank: item.scalerank,
+                  lengthMi: len,
+                  countries: item.continent,
+                  basin,
+                  source: 'Upstream end (S pin)',
+                  mouth: 'Downstream end (M pin)',
+                  elevDrop: '',
+                  flowsInto: null,
+                  tributaries: [],
+                  topoNote: `Significant ${item.continent} river from the Natural Earth Global Hydrography Atlas (~${len.toLocaleString()} mi / ${Math.round(len * 1.609).toLocaleString()} km mapped). Tap Fit Full Route to inspect its surrounding mountain valleys and terrain.`,
+                  segments: item.segments,
+                  bounds: b,
+                  curated: false,
+                  sourceType: isFull10m ? 'ne-10m' : 'ne-50m'
+                });
+              }
+            }
+          }
+
+          if (isFull10m) {
+            state.ne10mLoaded = true;
+            state.neLoading = false;
+          } else {
+            state.ne50mLoaded = true;
+          }
+          renderMap();
+          return true;
+        } catch (_) {}
+      }
+      return false;
+    }
+
+    setTierPill('Loading Global River Atlas...', true);
+    loadGlobalNaturalEarth([
+      'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/ne_50m_rivers_lake_centerlines.geojson',
+      'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_rivers_lake_centerlines.geojson'
+    ], false).then(() => {
+      return loadGlobalNaturalEarth([
+        'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/ne_10m_rivers_lake_centerlines.geojson',
+        'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_rivers_lake_centerlines.geojson'
+      ], true);
+    }).finally(() => {
+      state.neLoading = false;
+      updateStatusPill();
+    });
+
+    // =========================================================================
+    // 6. RENDERING ENGINE (Rivers, Tap-to-Highlight, Flow Animation, Labels)
+    // =========================================================================
+    function getRiverByName(name) {
+      const nk = normName(name);
+      const cids = curatedIndex.get(nk);
+      if (cids && cids.length) return riversById.get(cids[0]);
+      for (const r of riversById.values()) {
+        if (normName(r.name) === nk) return r;
+      }
+      return null;
+    }
+
+    function getActiveRiversForRender() {
+      const z = map.getZoom();
+      const viewBounds = map.getBounds().pad(0.25);
+
+      if (state.drill.active && state.drill.region) {
+        return state.drill.region.riverIds.map(id => riversById.get(id)).filter(Boolean);
+      }
+
+      let maxTier = 1;
+      if (state.densityMode === 'major') maxTier = 1;
+      else if (state.densityMode === 'continental') maxTier = 2;
+      else if (state.densityMode === 'all') maxTier = 3;
+      else {
+        if (z <= 3) maxTier = 1;
+        else if (z === 4) maxTier = 2;
+        else maxTier = 3;
+      }
+
+      const list = [];
+      for (const r of riversById.values()) {
+        if (r.id === state.selectedRiverId) {
+          list.push(r);
+          continue;
+        }
+        if (r.tier <= maxTier && r.bounds.intersects(viewBounds)) {
+          list.push(r);
+        }
+      }
+      return list;
+    }
+
+    function getRiverBaseColor(river) {
+      if (state.drill.active) {
+        if (state.drill.completedIds.has(river.id)) return '#10b981';
+        return '#0369a1';
+      }
+      if (state.watershedColors && BASIN_COLORS[river.basin]) {
+        return BASIN_COLORS[river.basin];
+      }
+      if (state.basemap === 'darkAtlas') {
+        return river.tier === 1 ? '#38bdf8' : '#0ea5e9';
+      }
+      return river.tier === 1 ? '#0369a1' : '#0284c7';
+    }
+
+    function updateStatusPill() {
+      if (state.neLoading && !state.ne50mLoaded) return;
+      if (state.drill.active) {
+        setTierPill(`Drill: ${state.drill.region.name}`, false, 'bg-amber-400');
+        return;
+      }
+      const totalLoaded = riversById.size;
+      const z = map.getZoom();
+      const suffix = state.ne10mLoaded ? `${totalLoaded} rivers indexed` : 'upgrading detail...';
+      if (state.densityMode === 'all' || (state.densityMode === 'auto' && z >= 5)) {
+        setTierPill(`Full World Atlas • ${suffix}`, !state.ne10mLoaded && state.neLoading, 'bg-emerald-400');
+      } else if (state.densityMode === 'continental' || (state.densityMode === 'auto' && z === 4)) {
+        setTierPill(`Continental View • Zoom in for all ${totalLoaded}`, false, 'bg-sky-400');
+      } else {
+        setTierPill(`Major World Rivers • Zoom in for ${totalLoaded}`, false, 'bg-emerald-400');
+      }
+    }
+
+    function renderMap() {
+      riversLayerGroup.clearLayers();
+      const visibleRivers = getActiveRiversForRender();
+      const hasSelection = !!state.selectedRiverId && !state.drill.active;
+      const z = map.getZoom();
+
+      for (const river of visibleRivers) {
+        const isSelected = river.id === state.selectedRiverId;
+        const baseColor = getRiverBaseColor(river);
+        const baseWeight = river.tier === 1
+          ? Math.min(4.2, 1.8 + (z - 2) * 0.35)
+          : (river.tier === 2 ? Math.min(3.2, 1.4 + (z - 3) * 0.3) : Math.min(2.6, 1.25 + (z - 4) * 0.25));
+
+        const opacity = hasSelection && !isSelected ? 0.22 : (river.tier === 1 ? 0.92 : 0.8);
+
+        L.polyline(river.segments, {
+          pane: 'riversPane',
+          color: baseColor,
+          weight: Math.max(1.2, baseWeight),
+          opacity,
+          lineCap: 'round',
+          lineJoin: 'round',
+          interactive: false
+        }).addTo(riversLayerGroup);
+
+        const hitLine = L.polyline(river.segments, {
+          pane: 'riversPane',
+          color: '#000',
+          weight: 18,
+          opacity: 0,
+          interactive: true
+        }).addTo(riversLayerGroup);
+
+        hitLine.on('click', (e) => {
+          L.DomEvent.stopPropagation(e);
+          if (state.drill.active) handleDrillTap(river);
+          else selectRiver(river.id);
+        });
+      }
+
+      if (state.selectedRiverId && !state.drill.active) {
+        const sel = riversById.get(state.selectedRiverId);
+        if (sel) renderSelectionOverlay(sel);
+      }
+
+      renderLabels(visibleRivers);
+      updateStatusPill();
+    }
+
+    function getEndpoints(river) {
+      if (river.curated) {
+        const c = CURATED_RIVERS.find(x => x.id === river.id);
+        if (c && c.coords.length >= 2) {
+          return { start: c.coords[0], end: c.coords[c.coords.length - 1] };
+        }
+      }
+      const pts = [];
+      for (const seg of river.segments) {
+        if (seg.length) pts.push(seg[0], seg[seg.length - 1]);
+      }
+      if (pts.length < 2) return null;
+      let bestA = pts[0], bestB = pts[pts.length - 1], maxDist = -1;
+      const step = Math.max(1, Math.floor(pts.length / 50));
+      for (let i = 0; i < pts.length; i += step) {
+        for (let j = i + step; j < pts.length; j += step) {
+          const d = (pts[i][0] - pts[j][0]) ** 2 + (pts[i][1] - pts[j][1]) ** 2;
+          if (d > maxDist) {
+            maxDist = d;
+            bestA = pts[i];
+            bestB = pts[j];
+          }
+        }
+      }
+      return { start: bestA, end: bestB };
+    }
+
+    function renderSelectionOverlay(river) {
+      highlightLayerGroup.clearLayers();
+      pinsLayerGroup.clearLayers();
+
+      // 1. Downstream parent chain (Sky-cyan)
+      const seen = new Set([river.name]);
+      let currParent = river.flowsInto;
+      while (currParent && !seen.has(currParent)) {
+        seen.add(currParent);
+        const pObj = getRiverByName(currParent);
+        if (!pObj) break;
+        L.polyline(pObj.segments, {
+          pane: 'highlightPane',
+          color: '#38bdf8',
+          weight: 4.8,
+          opacity: 0.78,
+          lineCap: 'round',
+          interactive: false
+        }).addTo(highlightLayerGroup);
+        currParent = pObj.flowsInto;
+      }
+
+      // 2. Direct tributaries (Mint-teal)
+      if (river.tributaries && river.tributaries.length) {
+        for (const tName of river.tributaries) {
+          const tObj = getRiverByName(tName);
+          if (tObj) {
+            L.polyline(tObj.segments, {
+              pane: 'highlightPane',
+              color: '#2dd4bf',
+              weight: 3.6,
+              opacity: 0.76,
+              lineCap: 'round',
+              interactive: false
+            }).addTo(highlightLayerGroup);
+          }
+        }
+      }
+
+      // 3. Selected river amber-gold glow + core + animated downstream dashes
+      L.polyline(river.segments, {
+        pane: 'highlightPane',
+        color: '#fbbf24',
+        weight: 10,
+        opacity: 0.32,
+        lineCap: 'round',
+        lineJoin: 'round',
+        interactive: false
+      }).addTo(highlightLayerGroup);
+
+      L.polyline(river.segments, {
+        pane: 'highlightPane',
+        color: '#f59e0b',
+        weight: 4.5,
+        opacity: 1,
+        lineCap: 'round',
+        lineJoin: 'round',
+        interactive: false
+      }).addTo(highlightLayerGroup);
+
+      const curatedMatch = CURATED_RIVERS.find(c => c.id === river.id);
+      const flowSegs = curatedMatch ? [curatedMatch.coords] : river.segments;
+      L.polyline(flowSegs, {
+        pane: 'highlightPane',
+        color: '#fef3c7',
+        weight: 2.2,
+        opacity: 0.9,
+        className: 'river-flow-downstream',
+        interactive: false
+      }).addTo(highlightLayerGroup);
+
+      // 4. Headwaters (S) & Mouth (M) Pins
+      const ep = getEndpoints(river);
+      if (ep) {
+        L.marker(ep.start, {
+          pane: 'pinsPane',
+          icon: L.divIcon({
+            className: '',
+            html: '<div class="endpoint-pin source">S</div>',
+            iconSize: [0, 0]
+          })
+        }).bindTooltip(`Headwaters: ${river.source}`, {
+          direction: 'top', offset: [0, -12], className: 'custom-endpoint-tip'
+        }).addTo(pinsLayerGroup);
+
+        L.marker(ep.end, {
+          pane: 'pinsPane',
+          icon: L.divIcon({
+            className: '',
+            html: '<div class="endpoint-pin mouth">M</div>',
+            iconSize: [0, 0]
+          })
+        }).bindTooltip(`Mouth: ${river.mouth}`, {
+          direction: 'top', offset: [0, -12], className: 'custom-endpoint-tip'
+        }).addTo(pinsLayerGroup);
+      }
+    }
+
+    // =========================================================================
+    // 7. SMART VIEWPORT-AWARE COLLISION-FREE LABELS
+    // =========================================================================
+    function renderLabels(visibleRivers) {
+      labelsLayerGroup.clearLayers();
+      if (!state.labelsOn || state.drill.active) return;
+
+      const viewBounds = map.getBounds().pad(-0.04);
+      const mapSize = map.getSize();
+      const placedBoxes = [];
+
+      const selRiver = state.selectedRiverId ? riversById.get(state.selectedRiverId) : null;
+      const connectedParents = new Set();
+      const connectedTribs = new Set();
+      if (selRiver) {
+        if (selRiver.flowsInto) connectedParents.add(normName(selRiver.flowsInto));
+        (selRiver.tributaries || []).forEach(t => connectedTribs.add(normName(t)));
+      }
+
+      const sorted = [...visibleRivers].sort((a, b) => {
+        if (a.id === state.selectedRiverId) return -1;
+        if (b.id === state.selectedRiverId) return 1;
+        const aConn = connectedParents.has(normName(a.name)) || connectedTribs.has(normName(a.name));
+        const bConn = connectedParents.has(normName(b.name)) || connectedTribs.has(normName(b.name));
+        if (aConn !== bConn) return aConn ? -1 : 1;
+        if (a.tier !== b.tier) return a.tier - b.tier;
+        return (b.lengthMi || 0) - (a.lengthMi || 0);
+      });
+
+      const maxLabels = mapSize.x < 640 ? 28 : 48;
+      let count = 0;
+
+      for (const river of sorted) {
+        if (count >= maxLabels) break;
+
+        let bestVisibleRun = [];
+        for (const seg of river.segments) {
+          let currentRun = [];
+          for (const pt of seg) {
+            if (viewBounds.contains(pt)) {
+              currentRun.push(pt);
+            } else {
+              if (currentRun.length > bestVisibleRun.length) bestVisibleRun = currentRun;
+              currentRun = [];
+            }
+          }
+          if (currentRun.length > bestVisibleRun.length) bestVisibleRun = currentRun;
+        }
+
+        if (!bestVisibleRun.length) {
+          const center = river.bounds.getCenter();
+          if (viewBounds.contains(center)) bestVisibleRun = [center];
+          else continue;
+        }
+
+        const pStart = map.latLngToContainerPoint(bestVisibleRun[0]);
+        const pEnd = map.latLngToContainerPoint(bestVisibleRun[bestVisibleRun.length - 1]);
+        const pxSpan = Math.hypot(pEnd.x - pStart.x, pEnd.y - pStart.y);
+
+        const anchorFractions = (pxSpan > Math.min(mapSize.x, mapSize.y) * 0.52 && bestVisibleRun.length >= 4)
+          ? [0.28, 0.72]
+          : [0.5];
+
+        const labelText = river.name.replace(/^River\s+/i, '').replace(/\s+River$/i, '');
+        const estW = Math.max(46, labelText.length * 6.8 + 18);
+        const estH = 22;
+
+        const isSel = river.id === state.selectedRiverId;
+        const isParent = connectedParents.has(normName(river.name));
+        const isTrib = connectedTribs.has(normName(river.name));
+
+        let cls = 'river-label-pill';
+        if (isSel) cls += ' selected';
+        else if (isParent) cls += ' parent-conn';
+        else if (isTrib) cls += ' trib-conn';
+        else if (river.tier === 1) cls += ' tier-1';
+        else if (river.tier === 3) cls += ' tier-3';
+
+        for (const frac of anchorFractions) {
+          const idx = Math.min(bestVisibleRun.length - 1, Math.floor(bestVisibleRun.length * frac));
+          const latlng = bestVisibleRun[idx];
+          const pt = map.latLngToContainerPoint(latlng);
+
+          const box = {
+            x1: pt.x - estW / 2 - 4,
+            y1: pt.y - estH / 2 - 3,
+            x2: pt.x + estW / 2 + 4,
+            y2: pt.y + estH / 2 + 3
+          };
+
+          const collides = !isSel && placedBoxes.some(b =>
+            !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2)
+          );
+          if (collides) continue;
+
+          placedBoxes.push(box);
+          count++;
+
+          const marker = L.marker(latlng, {
+            pane: 'labelsPane',
+            zIndexOffset: isSel ? 900 : (river.tier === 1 ? 300 : 100),
+            icon: L.divIcon({
+              className: '',
+              html: `<div class="${cls}">${labelText}</div>`,
+              iconSize: [0, 0]
+            })
+          }).addTo(labelsLayerGroup);
+
+          marker.on('click', (e) => {
+            L.DomEvent.stopPropagation(e);
+            selectRiver(river.id);
+          });
+        }
+      }
+    }
+
+    // =========================================================================
+    // 8. RIVER SELECTION & BOTTOM SHEET
+    // =========================================================================
+    const riverDrawer = document.getElementById('riverDrawer');
+    const statusStack = document.getElementById('statusStack');
+
+    function selectRiver(id, flyTo = false) {
+      const river = riversById.get(id);
+      if (!river) return;
+      state.selectedRiverId = id;
+      renderMap();
+      populateDrawer(river);
+      openDrawer();
+
+      if (flyTo && river.bounds && river.bounds.isValid()) {
+        map.fitBounds(river.bounds, { paddingTopLeft: [30, 80], paddingBottomRight: [30, 260], maxZoom: 8 });
+      }
+    }
+
+    function clearSelection() {
+      state.selectedRiverId = null;
+      highlightLayerGroup.clearLayers();
+      pinsLayerGroup.clearLayers();
+      closeDrawer();
+      renderMap();
+    }
+
+    function openDrawer() {
+      riverDrawer.classList.remove('translate-y-full');
+      statusStack.classList.add('opacity-0', 'pointer-events-none');
+    }
+
+    function closeDrawer() {
+      riverDrawer.classList.add('translate-y-full');
+      statusStack.classList.remove('opacity-0', 'pointer-events-none');
+    }
+
+    function populateDrawer(river) {
+      document.getElementById('drawerRiverName').textContent = river.name;
+      document.getElementById('drawerTierBadge').textContent = river.continent || 'World';
+
+      const km = river.lengthMi ? Math.round(river.lengthMi * 1.60934) : 0;
+      document.getElementById('drawerLength').textContent = river.lengthMi
+        ? `~${river.lengthMi.toLocaleString()} mi (${km.toLocaleString()} km)`
+        : '';
+      document.getElementById('drawerCountries').textContent = river.countries ? `• ${river.countries}` : '';
+      document.getElementById('drawerElevDrop').textContent = river.elevDrop ? `• ${river.elevDrop}` : '';
+      document.getElementById('drawerTopoNote').textContent = river.topoNote || '';
+
+      // Watershed expandable (collapsed by default)
+      document.getElementById('drawerWatershedBox').classList.add('hidden');
+      document.getElementById('watershedChevron').classList.remove('rotate-90');
+      document.getElementById('watershedToggleText').textContent = 'Show Watershed Info';
+      document.getElementById('drawerBasin').textContent = river.basin || 'Global Drainage Basin';
+      document.getElementById('drawerSource').textContent = river.source || 'Upstream end (S pin)';
+      document.getElementById('drawerMouth').textContent = river.mouth || 'Downstream end (M pin)';
+
+      // Network links
+      const parentRow = document.getElementById('drawerParentRow');
+      const parentChip = document.getElementById('drawerParentChip');
+      if (river.flowsInto) {
+        parentRow.classList.remove('hidden');
+        parentChip.textContent = river.flowsInto;
+        parentChip.onclick = () => {
+          const p = getRiverByName(river.flowsInto);
+          if (p) selectRiver(p.id, true);
+        };
+      } else {
+        parentRow.classList.add('hidden');
+      }
+
+      const tribsRow = document.getElementById('drawerTribsRow');
+      const tribsList = document.getElementById('drawerTribsList');
+      tribsList.innerHTML = '';
+      if (river.tributaries && river.tributaries.length) {
+        tribsRow.classList.remove('hidden');
+        for (const tName of river.tributaries) {
+          const btn = document.createElement('button');
+          btn.className = 'px-2 py-0.5 rounded-full bg-teal-500/20 hover:bg-teal-500/35 text-teal-300 border border-teal-400/40 font-medium transition';
+          btn.textContent = tName;
+          btn.onclick = () => {
+            const t = getRiverByName(tName);
+            if (t) selectRiver(t.id, true);
+          };
+          tribsList.appendChild(btn);
+        }
+      } else {
+        tribsRow.classList.add('hidden');
+      }
+
+      updateStudiedUI(river);
+    }
+
+    function updateStudiedUI(river) {
+      const isStudied = state.studied.has(river.id);
+      document.getElementById('drawerStudiedBadge').classList.toggle('hidden', !isStudied);
+      const btn = document.getElementById('markStudiedBtn');
+      if (isStudied) {
+        btn.textContent = '✓ Studied';
+        btn.className = 'flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/35 text-emerald-300 font-semibold text-xs border border-emerald-500/40 transition active:scale-95';
+      } else {
+        btn.textContent = 'Mark Studied';
+        btn.className = 'flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold text-xs border border-slate-700 transition active:scale-95';
+      }
+      refreshProgressCounter();
+    }
+
+    function refreshProgressCounter() {
+      const total = CURATED_RIVERS.length;
+      const n = state.studied.size;
+      document.getElementById('studiedCountText').textContent = `${n} / ${total} core`;
+      const pct = Math.min(100, Math.round((n / total) * 100));
+      document.getElementById('studiedProgressBar').style.width = `${pct}%`;
+    }
+    refreshProgressCounter();
+
+    // =========================================================================
+    // 9. COLLAPSIBLE GLOBAL SEARCH
+    // =========================================================================
+    const brandBadge = document.getElementById('brandBadge');
+    const searchContainer = document.getElementById('searchContainer');
+    const openSearchBtn = document.getElementById('openSearchBtn');
+    const closeSearchBtn = document.getElementById('closeSearchBtn');
+    const searchInput = document.getElementById('searchInput');
+    const searchResults = document.getElementById('searchResults');
+
+    function openSearch() {
+      brandBadge.classList.add('hidden');
+      openSearchBtn.classList.add('hidden');
+      searchContainer.classList.remove('hidden');
+      searchInput.focus();
+    }
+
+    function closeSearch() {
+      searchContainer.classList.add('hidden');
+      searchResults.classList.add('hidden');
+      brandBadge.classList.remove('hidden');
+      openSearchBtn.classList.remove('hidden');
+      searchInput.value = '';
+    }
+
+    openSearchBtn.onclick = openSearch;
+    closeSearchBtn.onclick = closeSearch;
+
+    searchInput.addEventListener('input', () => {
+      const q = searchInput.value.trim().toLowerCase();
+      if (q.length < 2) {
+        searchResults.classList.add('hidden');
+        return;
+      }
+
+      const matches = [];
+      for (const r of riversById.values()) {
+        const hay = `${r.name} ${(r.aliases || []).join(' ')} ${r.countries || ''} ${r.continent || ''} ${r.basin || ''}`.toLowerCase();
+        if (hay.includes(q)) {
+          matches.push(r);
+        }
+      }
+
+      matches.sort((a, b) => {
+        const aStarts = a.name.toLowerCase().startsWith(q) ? 1 : 0;
+        const bStarts = b.name.toLowerCase().startsWith(q) ? 1 : 0;
+        if (aStarts !== bStarts) return bStarts - aStarts;
+        if (a.curated !== b.curated) return a.curated ? -1 : 1;
+        return (b.lengthMi || 0) - (a.lengthMi || 0);
+      });
+
+      searchResults.innerHTML = '';
+      if (!matches.length) {
+        searchResults.innerHTML = '<li class="px-3.5 py-3 text-xs text-slate-400">No matching world rivers found.</li>';
+      } else {
+        for (const r of matches.slice(0, 15)) {
+          const li = document.createElement('li');
+          li.className = 'px-3.5 py-2.5 hover:bg-slate-800/90 cursor-pointer flex items-center justify-between gap-2 transition';
+          li.innerHTML = `
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-white truncate">${r.name}</div>
+              <div class="text-[11px] text-slate-400 truncate">${r.countries || r.continent} • ${r.basin}</div>
+            </div>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${r.curated ? 'bg-emerald-500/20 text-emerald-300' : 'bg-sky-500/20 text-sky-300'}">${r.continent}</span>
+          `;
+          li.onclick = () => {
+            closeSearch();
+            selectRiver(r.id, true);
+          };
+          searchResults.appendChild(li);
+        }
+      }
+      searchResults.classList.remove('hidden');
+    });
+
+    // =========================================================================
+    // 10. CONTINENT & WORLD DRILLS ENGINE
+    // =========================================================================
+    const drillsModal = document.getElementById('drillsModal');
+    const drillBanner = document.getElementById('drillBanner');
+    const drillSummaryModal = document.getElementById('drillSummaryModal');
+
+    function openDrillsModal() {
+      const list = document.getElementById('drillRegionsList');
+      list.innerHTML = '';
+      for (const reg of DRILL_REGIONS) {
+        const best = state.drillBests[reg.id];
+        const btn = document.createElement('button');
+        btn.className = 'w-full text-left p-3.5 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700/75 hover:border-amber-400/50 transition flex items-center justify-between gap-3';
+        btn.innerHTML = `
+          <div>
+            <div class="text-sm font-bold text-white">${reg.name}</div>
+            <div class="text-xs text-slate-400 mt-0.5">${reg.desc}</div>
+            <div class="text-[11px] text-emerald-400 font-medium mt-1">${reg.riverIds.length} rivers</div>
+          </div>
+          <div class="text-right shrink-0">
+            <div class="text-[10px] uppercase text-slate-400">Best</div>
+            <div class="text-sm font-bold ${best ? 'text-emerald-400' : 'text-slate-500'}">${best ? best + '%' : '—'}</div>
+          </div>
+        `;
+        btn.onclick = () => {
+          drillsModal.classList.add('hidden');
+          startDrill(reg);
+        };
+        list.appendChild(btn);
+      }
+      drillsModal.classList.remove('hidden');
+    }
+
+    function shuffle(arr) {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function startDrill(region, subsetIds = null) {
+      clearSelection();
+      const d = state.drill;
+      d.active = true;
+      d.region = region;
+      d.queue = shuffle(subsetIds || region.riverIds);
+      d.index = 0;
+      d.firstTryHits = 0;
+      d.attemptsOnCurrent = 0;
+      d.streak = 0;
+      d.bestStreak = 0;
+      d.missedIds = new Set();
+      d.completedIds = new Set();
+      d.prevLabelsOn = state.labelsOn;
+
+      state.labelsOn = false;
+      updateLabelsButtonUI();
+      drillBanner.classList.remove('hidden');
+      map.fitBounds(region.bounds, { paddingTopLeft: [20, 120], paddingBottomRight: [20, 40] });
+      updateDrillUI();
+      renderMap();
+    }
+
+    function updateDrillUI() {
+      const d = state.drill;
+      const target = riversById.get(d.queue[d.index]);
+      document.getElementById('drillRegionTag').textContent = d.region.name;
+      document.getElementById('drillProgress').textContent = `${d.index + 1} / ${d.queue.length}`;
+      document.getElementById('drillPrompt').textContent = `Find: ${target ? target.name : ''}`;
+      document.getElementById('drillStreak').textContent = d.streak;
+    }
+
+    function flashRiver(river, color) {
+      const fl = L.polyline(river.segments, {
+        pane: 'highlightPane',
+        color,
+        weight: 6,
+        opacity: 0.95,
+        interactive: false
+      }).addTo(highlightLayerGroup);
+      setTimeout(() => highlightLayerGroup.removeLayer(fl), 850);
+    }
+
+    function handleDrillTap(tappedRiver) {
+      const d = state.drill;
+      const targetId = d.queue[d.index];
+      const fb = document.getElementById('drillFeedback');
+
+      if (tappedRiver.id === targetId) {
+        if (d.attemptsOnCurrent === 0) d.firstTryHits++;
+        d.streak++;
+        if (d.streak > d.bestStreak) d.bestStreak = d.streak;
+        d.completedIds.add(targetId);
+        flashRiver(tappedRiver, '#10b981');
+        fb.textContent = `✓ Correct! That's the ${tappedRiver.name}.`;
+        fb.className = 'text-xs text-emerald-400 font-semibold truncate';
+        d.index++;
+        d.attemptsOnCurrent = 0;
+
+        if (d.index >= d.queue.length) setTimeout(finishDrill, 600);
+        else {
+          updateDrillUI();
+          renderMap();
+        }
+      } else {
+        d.attemptsOnCurrent++;
+        d.streak = 0;
+        d.missedIds.add(targetId);
+        flashRiver(tappedRiver, '#f43f5e');
+        fb.textContent = `✗ You tapped ${tappedRiver.name}. Try again!`;
+        fb.className = 'text-xs text-rose-400 font-medium truncate';
+        document.getElementById('drillStreak').textContent = '0';
+      }
+    }
+
+    function finishDrill() {
+      const d = state.drill;
+      const total = d.queue.length;
+      const acc = Math.round((d.firstTryHits / total) * 100);
+      if (!state.drillBests[d.region.id] || acc > state.drillBests[d.region.id]) {
+        state.drillBests[d.region.id] = acc;
+        localStorage.setItem(STORAGE_BESTS, JSON.stringify(state.drillBests));
+      }
+
+      document.getElementById('summarySubtitle').textContent = d.region.name;
+      document.getElementById('summaryScore').textContent = `${d.firstTryHits}/${total}`;
+      document.getElementById('summaryAcc').textContent = `${acc}%`;
+      document.getElementById('summaryStreak').textContent = d.bestStreak;
+
+      const retryBtn = document.getElementById('retryMissedBtn');
+      if (d.missedIds.size > 0) {
+        retryBtn.classList.remove('hidden');
+        retryBtn.textContent = `Retry ${d.missedIds.size} Missed River${d.missedIds.size > 1 ? 's' : ''}`;
+      } else {
+        retryBtn.classList.add('hidden');
+      }
+      drillSummaryModal.classList.remove('hidden');
+    }
+
+    function exitDrill() {
+      state.drill.active = false;
+      state.labelsOn = state.drill.prevLabelsOn;
+      updateLabelsButtonUI();
+      drillBanner.classList.add('hidden');
+      drillSummaryModal.classList.add('hidden');
+      highlightLayerGroup.clearLayers();
+      renderMap();
+    }
+
+    document.getElementById('drillHintBtn').onclick = () => {
+      const d = state.drill;
+      const target = riversById.get(d.queue[d.index]);
+      if (!target) return;
+      d.attemptsOnCurrent++;
+      d.missedIds.add(target.id);
+      const fb = document.getElementById('drillFeedback');
+      fb.textContent = `Hint: ${target.countries} (${target.basin})`;
+      fb.className = 'text-xs text-sky-300 font-medium truncate';
+      map.panTo(target.bounds.getCenter(), { animate: true });
+    };
+
+    document.getElementById('drillSkipBtn').onclick = () => {
+      const d = state.drill;
+      const target = riversById.get(d.queue[d.index]);
+      if (target) {
+        d.missedIds.add(target.id);
+        flashRiver(target, '#f59e0b');
+        document.getElementById('drillFeedback').textContent = `Skipped — highlighted ${target.name} in gold.`;
+      }
+      d.streak = 0;
+      d.index++;
+      d.attemptsOnCurrent = 0;
+      if (d.index >= d.queue.length) setTimeout(finishDrill, 600);
+      else updateDrillUI();
+    };
+
+    document.getElementById('drillExitBtn').onclick = exitDrill;
+    document.getElementById('retryMissedBtn').onclick = () => {
+      drillSummaryModal.classList.add('hidden');
+      startDrill(state.drill.region, Array.from(state.drill.missedIds));
+    };
+    document.getElementById('replayRegionBtn').onclick = () => {
+      drillSummaryModal.classList.add('hidden');
+      startDrill(state.drill.region);
+    };
+    document.getElementById('closeSummaryBtn').onclick = exitDrill;
+
+    // =========================================================================
+    // 11. UI EVENT WIRING
+    // =========================================================================
+    function updateLabelsButtonUI() {
+      const btn = document.getElementById('labelsToggleBtn');
+      const txt = document.getElementById('labelsBtnText');
+      if (state.labelsOn) {
+        btn.className = 'flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white text-xs font-semibold shadow-lg border border-emerald-400/40 backdrop-blur-md transition active:scale-95';
+        txt.textContent = 'Labels ON';
+      } else {
+        btn.className = 'flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 text-slate-300 text-xs font-semibold shadow-lg border border-slate-700/75 backdrop-blur-md transition active:scale-95';
+        txt.textContent = 'Labels OFF';
+      }
+    }
+
+    document.getElementById('labelsToggleBtn').onclick = () => {
+      state.labelsOn = !state.labelsOn;
+      updateLabelsButtonUI();
+      renderMap();
+    };
+
+    document.getElementById('drillsBtn').onclick = openDrillsModal;
+    document.getElementById('closeDrillsModalBtn').onclick = () => drillsModal.classList.add('hidden');
+    drillsModal.addEventListener('click', (e) => { if (e.target === drillsModal) drillsModal.classList.add('hidden'); });
+
+    // Layers drawer
+    const layersOverlay = document.getElementById('layersOverlay');
+    document.getElementById('layersBtn').onclick = () => layersOverlay.classList.remove('hidden');
+    document.getElementById('closeLayersBtn').onclick = () => layersOverlay.classList.add('hidden');
+    layersOverlay.addEventListener('click', (e) => { if (e.target === layersOverlay) layersOverlay.classList.add('hidden'); });
+
+    function refreshLayerButtons() {
+      document.querySelectorAll('.basemap-btn').forEach(btn => {
+        const active = btn.dataset.basemap === state.basemap;
+        btn.className = `basemap-btn text-left px-3 py-2 rounded-xl border text-xs font-medium transition ${
+          active ? 'bg-emerald-600/25 border-emerald-400 text-white' : 'bg-slate-800/60 border-slate-800 text-slate-300 hover:bg-slate-800'
+        }`;
+      });
+      document.querySelectorAll('.density-btn').forEach(btn => {
+        const active = btn.dataset.density === state.densityMode;
+        btn.className = `density-btn px-2.5 py-2 rounded-xl border text-xs font-semibold transition ${
+          active ? 'bg-emerald-600/25 border-emerald-400 text-white' : 'bg-slate-800/60 border-slate-800 text-slate-300 hover:bg-slate-800'
+        }`;
+      });
+    }
+    refreshLayerButtons();
+
+    document.querySelectorAll('.basemap-btn').forEach(btn => {
+      btn.onclick = () => {
+        const key = btn.dataset.basemap;
+        if (key === state.basemap) return;
+        map.removeLayer(activeBasemapLayer);
+        activeBasemapLayer = BASEMAPS[key].addTo(map);
+        state.basemap = key;
+        refreshLayerButtons();
+        renderMap();
+      };
+    });
+
+    document.querySelectorAll('.density-btn').forEach(btn => {
+      btn.onclick = () => {
+        state.densityMode = btn.dataset.density;
+        refreshLayerButtons();
+        renderMap();
+      };
+    });
+
+    document.querySelectorAll('.jump-btn').forEach(btn => {
+      btn.onclick = () => {
+        const v = CONTINENT_VIEWS[btn.dataset.jump];
+        if (v) {
+          layersOverlay.classList.add('hidden');
+          map.flyTo(v.center, v.zoom, { duration: 0.9 });
+        }
+      };
+    });
+
+    document.getElementById('toggleTerrain').onchange = (e) => {
+      state.showTerrain = e.target.checked;
+      if (state.showTerrain) terrainLayerGroup.addTo(map);
+      else map.removeLayer(terrainLayerGroup);
+    };
+
+    document.getElementById('toggleWatershedColors').onchange = (e) => {
+      state.watershedColors = e.target.checked;
+      document.getElementById('watershedLegend').classList.toggle('hidden', !state.watershedColors);
+      renderMap();
+    };
+
+    document.getElementById('toggleCountries').onchange = (e) => {
+      state.showCountries = e.target.checked;
+      if (state.showCountries) countriesLayerGroup.addTo(map);
+      else map.removeLayer(countriesLayerGroup);
+    };
+
+    document.getElementById('resetProgressBtn').onclick = () => {
+      state.studied.clear();
+      localStorage.removeItem(STORAGE_STUDIED);
+      refreshProgressCounter();
+      if (state.selectedRiverId) {
+        const r = riversById.get(state.selectedRiverId);
+        if (r) updateStudiedUI(r);
+      }
+    };
+
+    // Drawer controls
+    document.getElementById('closeDrawerBtn').onclick = clearSelection;
+    document.getElementById('fitRouteBtn').onclick = () => {
+      const r = riversById.get(state.selectedRiverId);
+      if (r && r.bounds && r.bounds.isValid()) {
+        map.fitBounds(r.bounds, { paddingTopLeft: [30, 80], paddingBottomRight: [30, 260], maxZoom: 9 });
+      }
+    };
+    document.getElementById('markStudiedBtn').onclick = () => {
+      const r = riversById.get(state.selectedRiverId);
+      if (!r) return;
+      if (state.studied.has(r.id)) state.studied.delete(r.id);
+      else state.studied.add(r.id);
+      localStorage.setItem(STORAGE_STUDIED, JSON.stringify(Array.from(state.studied)));
+      updateStudiedUI(r);
+    };
+    document.getElementById('toggleWatershedInfoBtn').onclick = () => {
+      const box = document.getElementById('drawerWatershedBox');
+      const chev = document.getElementById('watershedChevron');
+      const txt = document.getElementById('watershedToggleText');
+      const isHidden = box.classList.toggle('hidden');
+      chev.classList.toggle('rotate-90', !isHidden);
+      txt.textContent = isHidden ? 'Show Watershed Info' : 'Hide Watershed Info';
+    };
+
+    // Map interaction events
+    map.on('click', () => {
+      if (!state.drill.active && state.selectedRiverId) clearSelection();
+    });
+
+    map.on('moveend zoomend', () => {
+      renderMap();
+    });
+
+    // Initial render
+    renderMap();
+  })();
+  </script>
+
+  <!-- PWA Service Worker Registration -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js');
+      });
+    }
+  </script>
+</body>
+</html>
